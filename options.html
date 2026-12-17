@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RoliTools options</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        padding: 32px 18px;
+        background: #181928;
+        color: #ffffff;
+        font-family: Roboto, Arial, sans-serif;
+        font-size: 15px;
+        line-height: 1.5;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 24px 26px;
+        border: 2px solid #514e72;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #2f3045 0%, #26273c 100%);
+        box-shadow: 0 5px #13131f;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-family: Arcana, "Trebuchet MS", sans-serif;
+        font-size: 30px;
+        font-weight: 400;
+        text-transform: uppercase;
+      }
+      h2 {
+        margin: 22px 0 8px;
+        font-family: Arcana, "Trebuchet MS", sans-serif;
+        font-size: 18px;
+        font-weight: 400;
+        text-transform: uppercase;
+      }
+      p {
+        margin: 0 0 12px;
+        color: #c3b0d0;
+        font-size: 14px;
+      }
+      code {
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: #1f1f2d;
+        color: #9ff2f3;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9em;
+      }
+      label {
+        display: block;
+        margin-bottom: 6px;
+        color: #9ff2f3;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      input[type="text"] {
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 40px;
+        padding: 8px 10px;
+        border: 1px solid #5f5d7e;
+        border-radius: 6px;
+        background: #1f1f2d;
+        color: #ffffff;
+        font: inherit;
+      }
+      input[type="text"]:focus {
+        outline: 2px solid #ffdc00;
+        outline-offset: 2px;
+        border-color: #03e1e4;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      button {
+        min-height: 38px;
+        padding: 0 18px;
+        border: 1px solid #5f5d7e;
+        border-radius: 5px;
+        background: #3c3a57;
+        color: #c3b0d0;
+        font-family: Arcana, "Trebuchet MS", sans-serif;
+        font-size: 14px;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+      button.primary {
+        border-color: #9ff2f3;
+        background: #03e1e4;
+        box-shadow: 0 4px #186c6d;
+        color: #2f3045;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .status {
+        min-height: 22px;
+        margin-top: 12px;
+        font-size: 13.5px;
+        color: #c3b0d0;
+        overflow-wrap: anywhere;
+      }
+      .status.ok {
+        color: #2bd600;
+      }
+      .status.error {
+        color: #ff8a98;
+      }
+      .status.info {
+        color: #9ff2f3;
+      }
+      .box {
+        margin-top: 12px;
+        padding: 12px 14px;
+        border: 1px solid #514e72;
+        border-left: 3px solid #03e1e4;
+        border-radius: 8px;
+        background: #26273c;
+        color: #c3b0d0;
+        font-size: 13.5px;
+      }
+      ul {
+        margin: 6px 0 0;
+        padding-left: 20px;
+      }
+      li {
+        margin-bottom: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>RoliTools options</h1>
+      <p>Extension-wide settings. The same API base URL can also be changed from the RoliTools page inside RollerCoin (Settings &amp; data tab).</p>
+
+      <h2>API base URL</h2>
+      <label for="api-base">Rollergods API base URL</label>
+      <input id="api-base" type="text" autocomplete="off" spellcheck="false" placeholder="https://55efe773.sslip.io" />
+      <div class="actions">
+        <button type="button" class="primary" id="save">Save &amp; grant access</button>
+        <button type="button" id="reset">Reset to default</button>
+        <button type="button" id="test">Test connection</button>
+      </div>
+      <div id="status" class="status" aria-live="polite"></div>
+      <div class="box" id="permission-box">Checking host permission…</div>
+
+      <h2>Why does the extension ask for host access?</h2>
+      <p>
+        Requests to your API are made by the extension's background worker. With optional host access for your API origin
+        (<code>https://55efe773.sslip.io/*</code> by default) they work even when a self-hosted server does not send CORS headers.
+        The permission is optional: the extension still works with servers that allow CORS, and it never requests access to
+        sites other than the API origin you save here.
+      </p>
+
+      <h2>Privacy</h2>
+      <ul>
+        <li>RoliTools is open source, has no build step, and sends no analytics or telemetry.</li>
+        <li>RollerCoin access tokens, refresh tokens and cookies are used only locally on rollercoin.com and are never sent to the Rollergods API or any third party.</li>
+        <li>The extension link token from Discord OAuth is stored in <code>storage.local</code> and sent only to your configured API as an <code>Authorization: Bearer</code> header.</li>
+        <li>There is no backend other than the API base URL you configure here.</li>
+      </ul>
+      <p style="margin-top: 16px">RoliTools is a community project and is not affiliated with Rollercoin.</p>
+    </main>
+    <script src="lib/core.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

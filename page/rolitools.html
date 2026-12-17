@@ -1,0 +1,206 @@
+<div class="rt-page-header">
+  <h1 class="rt-page-title">
+    RoliTools
+    <span class="rt-beta">M3</span>
+  </h1>
+  <p class="rt-page-subtitle">Sidebar layout, live market ratios, marketplace settings and your Rollergods link — all in one workshop.</p>
+</div>
+
+<nav class="rt-tabs" role="tablist" aria-label="RoliTools sections">
+  <button type="button" class="rt-tab is-active" role="tab" id="rt-tab-account" aria-selected="true" aria-controls="rt-panel-account" tabindex="0" data-rt-tab="account">Account</button>
+  <button type="button" class="rt-tab" role="tab" id="rt-tab-sidebar" aria-selected="false" aria-controls="rt-panel-sidebar" tabindex="-1" data-rt-tab="sidebar">Sidebar</button>
+  <button type="button" class="rt-tab" role="tab" id="rt-tab-market" aria-selected="false" aria-controls="rt-panel-market" tabindex="-1" data-rt-tab="market">Market</button>
+  <button type="button" class="rt-tab" role="tab" id="rt-tab-settings" aria-selected="false" aria-controls="rt-panel-settings" tabindex="-1" data-rt-tab="settings">Settings &amp; data</button>
+</nav>
+
+<!-- ============================== ACCOUNT ============================== -->
+<section class="rt-tab-panel" id="rt-panel-account" data-rt-panel="account" role="tabpanel" aria-labelledby="rt-tab-account">
+  <div class="rt-panel">
+    <div class="rt-panel__head">
+      <div>
+        <h2>Account linking</h2>
+        <p class="rt-panel__sub">Connect Discord, verify your RollerCoin profile, and keep the Rollergods bot showing you online.</p>
+      </div>
+      <span class="rt-pill" id="rt-account-pill">Not connected</span>
+    </div>
+
+    <div id="rt-account-unlinked" class="rt-account-block">
+      <h3>1 · Connect Discord</h3>
+      <p class="rt-note">Opens Discord OAuth in a new tab. Once you authorize, this page picks up the link automatically. The link token is stored only in this browser's extension storage and is never displayed or logged.</p>
+      <div class="rt-form__actions">
+        <button type="button" class="rt-btn rt-btn--cyan" id="rt-connect-discord">Connect Discord</button>
+      </div>
+      <p id="rt-oauth-status" class="rt-inline-status" aria-live="polite"></p>
+    </div>
+
+    <div id="rt-account-linked" class="rt-account-block" hidden>
+      <div class="rt-profile-card" id="rt-discord-card">
+        <div class="rt-profile-card__avatar rt-profile-card__avatar--discord" id="rt-discord-avatar" aria-hidden="true">D</div>
+        <div class="rt-profile-card__body">
+          <h3 id="rt-discord-name">Discord linked</h3>
+          <p class="rt-note" id="rt-discord-meta">Linked in this browser</p>
+        </div>
+        <span class="rt-badge rt-badge--ok" id="rt-discord-badge">Connected</span>
+      </div>
+
+      <div id="rt-pending-restore" class="rt-alert rt-alert--danger" hidden>
+        <p id="rt-pending-restore-text"></p>
+        <button type="button" class="rt-btn rt-btn--ghost" id="rt-restore-now">Restore name now</button>
+      </div>
+
+      <div id="rt-verify-section">
+        <h3>2 · Connect RollerCoin account</h3>
+        <p class="rt-note" id="rt-verify-what">RoliTools will automatically read your logged-in RollerCoin profile, temporarily change your display name to a one-time code from the Rollergods server, confirm it, then <strong>always</strong> restore your original name using your local RollerCoin session. Your RollerCoin token and cookies stay in this browser and are never sent to our server.</p>
+        <form id="rt-verify-form" class="rt-form rt-verify-form" novalidate>
+          <div class="rt-form__actions">
+            <button type="submit" class="rt-btn rt-btn--cyan" id="rt-verify-submit">Connect RollerCoin account</button>
+          </div>
+        </form>
+        <p id="rt-verify-status" class="rt-inline-status" aria-live="polite"></p>
+      </div>
+
+      <div id="rt-verified-profile" hidden>
+        <h3>Verified RollerCoin profile</h3>
+        <div class="rt-profile-card rt-profile-card--game">
+          <img id="rt-profile-avatar" class="rt-profile-card__avatar" alt="" hidden>
+          <div class="rt-profile-card__body">
+            <h3 id="rt-profile-name">—</h3>
+            <p class="rt-profile-league" id="rt-profile-league"></p>
+            <p class="rt-note" id="rt-profile-ids"></p>
+          </div>
+          <span class="rt-badge rt-badge--ok">Verified</span>
+        </div>
+      </div>
+
+      <div class="rt-account-footer">
+        <div class="rt-heartbeat">
+          <span class="rt-dot" id="rt-heartbeat-dot" aria-hidden="true"></span>
+          <span id="rt-heartbeat-text">Heartbeat: not sent yet</span>
+        </div>
+        <div class="rt-form__actions">
+          <button type="button" class="rt-btn rt-btn--ghost" id="rt-refresh-me">Refresh status</button>
+          <button type="button" class="rt-btn rt-btn--ghost rt-btn--danger" id="rt-disconnect">Disconnect</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== SIDEBAR ============================== -->
+<section class="rt-tab-panel" id="rt-panel-sidebar" data-rt-panel="sidebar" role="tabpanel" aria-labelledby="rt-tab-sidebar" hidden>
+  <div class="rt-panel">
+    <div class="rt-panel__head">
+      <div>
+        <h2>Sidebar layout</h2>
+        <p class="rt-panel__sub">Drag items (or use the arrows) to reorder RollerCoin's left menu, and untick anything you want to hide. Changes apply live and are saved in this browser only.</p>
+      </div>
+      <span class="rt-pill" id="rt-sidebar-pill">—</span>
+    </div>
+    <p id="rt-sidebar-empty" class="rt-notice" hidden>RollerCoin's sidebar menu hasn't rendered yet. Open any RollerCoin page and reload the list.</p>
+    <ul id="rt-sidebar-list" class="rt-sidebar-list" aria-label="RollerCoin sidebar items"></ul>
+    <div class="rt-form__actions">
+      <button type="button" class="rt-btn rt-btn--ghost" id="rt-sidebar-reset">Reset to defaults</button>
+      <button type="button" class="rt-btn rt-btn--ghost" id="rt-sidebar-refresh">Reload list</button>
+    </div>
+    <p id="rt-sidebar-status" class="rt-inline-status" aria-live="polite"></p>
+  </div>
+</section>
+
+<!-- ============================== MARKET ============================== -->
+<section class="rt-tab-panel" id="rt-panel-market" data-rt-panel="market" role="tabpanel" aria-labelledby="rt-tab-market" hidden>
+  <div class="rt-panel">
+    <div class="rt-panel__head">
+      <div>
+        <h2>Market</h2>
+        <p class="rt-panel__sub">Choose which RoliTools marketplace features are active. Changes apply live on RollerCoin pages (reload the page if a marketplace tab was already open). <strong>Live price updates</strong> and <strong>Live new-item updates</strong> are separate: the first refreshes prices on existing cards from the local RollerCoin WebSocket feed, while the second inserts newly listed WS items at the top of the marketplace grid.</p>
+      </div>
+    </div>
+    <div class="rt-market-settings" id="rt-market-settings">
+      <div class="rt-market-list">
+        <label class="rt-market-row" for="rt-market-live-price">
+          <input type="checkbox" class="rt-switch" id="rt-market-live-price" name="livePriceUpdates" role="switch" aria-describedby="rt-market-live-price-desc">
+          <span class="rt-market-row__text">
+            <span class="rt-market-row__label">Live price updates</span>
+            <span class="rt-market-row__desc" id="rt-market-live-price-desc">Show live price indicators and refresh marketplace card prices from the local RollerCoin WebSocket feed.</span>
+          </span>
+        </label>
+        <label class="rt-market-row" for="rt-market-ratio-badges">
+          <input type="checkbox" class="rt-switch" id="rt-market-ratio-badges" name="ratioBadges" role="switch" aria-describedby="rt-market-ratio-badges-desc">
+          <span class="rt-market-row__text">
+            <span class="rt-market-row__label">RLT/PH &amp; RLT/% ratio badges</span>
+            <span class="rt-market-row__desc" id="rt-market-ratio-badges-desc">Show RLT/PH and RLT/% badges on marketplace and inventory miner cards.</span>
+          </span>
+        </label>
+        <label class="rt-market-row" for="rt-market-server-sort">
+          <input type="checkbox" class="rt-switch" id="rt-market-server-sort" name="serverSort" role="switch" aria-describedby="rt-market-server-sort-desc">
+          <span class="rt-market-row__text">
+            <span class="rt-market-row__label">Marketplace server sorting</span>
+            <span class="rt-market-row__desc" id="rt-market-server-sort-desc">Add <strong>Best RLT/PH</strong> and <strong>Best RLT/%</strong> options to RollerCoin's native marketplace sort dropdown, ranked by the Rollergods API.</span>
+          </span>
+        </label>
+        <label class="rt-market-row" for="rt-market-live-items">
+          <input type="checkbox" class="rt-switch" id="rt-market-live-items" name="liveItemUpdates" role="switch" aria-describedby="rt-market-live-items-desc">
+          <span class="rt-market-row__text">
+            <span class="rt-market-row__label">Live new-item updates</span>
+            <span class="rt-market-row__desc" id="rt-market-live-items-desc">Dynamically prepend newly seen WS items to the marketplace grid and remove the bottom card to keep the same card count. Separate from live price updates.</span>
+          </span>
+        </label>
+      </div>
+      <p id="rt-market-settings-status" class="rt-inline-status" aria-live="polite"></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== SETTINGS ============================== -->
+<section class="rt-tab-panel" id="rt-panel-settings" data-rt-panel="settings" role="tabpanel" aria-labelledby="rt-tab-settings" hidden>
+  <div class="rt-panel">
+    <div class="rt-panel__head">
+      <div>
+        <h2>API &amp; data</h2>
+        <p class="rt-panel__sub">RoliTools talks to the Rollergods API you configure here. The default is a local dev server; you can point it at any self-hosted instance.</p>
+      </div>
+      <span class="rt-pill" id="rt-api-pill">—</span>
+    </div>
+
+    <form id="rt-api-form" class="rt-form rt-api-form" novalidate>
+      <div class="rt-field rt-field--grow">
+        <label for="rt-api-base">API base URL</label>
+        <input id="rt-api-base" type="text" autocomplete="off" spellcheck="false" placeholder="https://55efe773.sslip.io">
+      </div>
+      <div class="rt-form__actions">
+        <button type="submit" class="rt-btn rt-btn--cyan" id="rt-api-save">Save</button>
+        <button type="button" class="rt-btn rt-btn--ghost" id="rt-api-test">Test connection</button>
+        <button type="button" class="rt-btn rt-btn--ghost" id="rt-api-reset">Reset to default</button>
+        <button type="button" class="rt-btn rt-btn--ghost" id="rt-open-options">Extension options</button>
+      </div>
+    </form>
+    <p id="rt-api-status" class="rt-inline-status" aria-live="polite"></p>
+
+    <div class="rt-status-grid">
+      <div class="rt-status-card">
+        <h3>Item catalog cache</h3>
+        <p id="rt-catalog-status" class="rt-status-value">Loading…</p>
+        <p class="rt-note">Fetched once from <code>/api/v1/catalog</code> and cached in IndexedDB. Used for power, bonus, rarity and images on marketplace cards.</p>
+        <button type="button" class="rt-btn rt-btn--ghost" id="rt-catalog-refresh">Refresh catalog</button>
+      </div>
+      <div class="rt-status-card">
+        <h3>Live market feed</h3>
+        <p id="rt-market-status" class="rt-status-value">Connecting…</p>
+        <p class="rt-note">Local WebSocket to RollerCoin (<code>wss://nws.rollercoin.com</code>) using your own browser session. Best asks stay in memory in this tab; nothing is sent to our API.</p>
+        <button type="button" class="rt-btn rt-btn--ghost" id="rt-market-reconnect">Reconnect feed</button>
+      </div>
+    </div>
+
+    <div class="rt-privacy">
+      <h3>Privacy</h3>
+      <ul>
+        <li>Open source, no build step, no analytics or telemetry.</li>
+        <li>Your RollerCoin access token, refresh token and cookies are used only locally against <code>rollercoin.com</code>. They are never sent to the Rollergods API or any third party.</li>
+        <li>Only the extension link token (created by Discord OAuth) is sent to your configured API, as an <code>Authorization: Bearer</code> header.</li>
+        <li>Sidebar layout and settings are stored in <code>storage.local</code>; the item catalog is cached in IndexedDB; live order books stay in memory.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<p class="rt-footnote">Community project. Not affiliated with Rollercoin. RoliTools is open source and collects no analytics.</p>

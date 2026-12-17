@@ -1,0 +1,196 @@
+/*
+ * Host-page integration styles for RollerCoin.
+ *  - RoliTools page replaces the .content area on /game#rolitools.
+ *  - Sidebar customization hides toggled menu items.
+ *  - Marketplace / inventory badges, native-sort menu options, and the
+ *    server-sorted grid/pager are injected into RollerCoin's own pages;
+ *    all classes are prefixed with rt-.
+ */
+
+.content[data-rolitools-active] > :not(#rolitools-page) {
+  display: none !important;
+}
+
+.roller-menu-item.rt-menu-hidden {
+  display: none !important;
+}
+
+/* --------------------------- Marketplace badges ------------------------ */
+
+.rt-live-price {
+  margin: 2px 0 0;
+  color: #03e1e4;
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.rt-live-price[hidden] {
+  display: none !important;
+}
+
+.rt-ratio-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 4px;
+  font-family: Roboto, Arial, sans-serif;
+  line-height: 1.3;
+}
+
+.rt-ratio {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid rgba(3, 225, 228, 0.45);
+  border-radius: 4px;
+  background: rgba(3, 225, 228, 0.14);
+  color: #9ff2f3;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.rt-ratio--pct {
+  border-color: rgba(255, 220, 0, 0.4);
+  background: rgba(255, 220, 0, 0.12);
+  color: #ffdc00;
+}
+
+.rt-ratio.is-high {
+  border-color: rgba(255, 140, 80, 0.6);
+  background: rgba(255, 120, 60, 0.14);
+  color: #ffb38a;
+}
+
+.rt-ratio-badges--inventory {
+  display: inline-flex;
+  margin-top: 6px;
+  padding: 5px 7px;
+  border: 1px solid #514e72;
+  border-radius: 8px;
+  background: rgba(31, 31, 45, 0.9);
+}
+
+.rt-ratio-badges--inventory .rt-ratio-price {
+  flex-basis: 100%;
+  color: #ffdc00;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* --------------------- Native sort menu options ------------------------ */
+
+.rt-native-sort-option {
+  cursor: pointer;
+}
+
+.rt-native-sort-option__tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 5px;
+  border: 1px solid rgba(3, 225, 228, 0.45);
+  border-radius: 4px;
+  background: rgba(3, 225, 228, 0.14);
+  color: #9ff2f3;
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  vertical-align: middle;
+  opacity: 0.85;
+}
+
+/* --------------------------- Server-driven sort ------------------------ */
+
+.rt-native-sorted-hide {
+  display: none !important;
+}
+
+.rt-server-sort-wrap {
+  margin: 0 0 16px;
+}
+
+.rt-server-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 12px;
+  padding: 6px 10px;
+  border: 1px solid #514e72;
+  border-radius: 8px;
+  background: #26273c;
+  color: #ffffff;
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.rt-server-pager__status {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: #c3b0d0;
+  font-size: 12.5px;
+}
+
+.rt-server-pager__status.is-error {
+  color: #ff8a98;
+}
+
+.rt-sort-btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid #5f5d7e;
+  border-radius: 5px;
+  background: #3c3a57;
+  color: #c3b0d0;
+  font-family: "Trebuchet MS", Roboto, Arial, sans-serif;
+  font-size: 12px;
+  line-height: 1.2;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.rt-sort-btn:hover:not(:disabled) {
+  background: #47446a;
+  color: #ffffff;
+}
+
+.rt-sort-btn:disabled,
+.rt-sort-btn[hidden] {
+  display: none;
+}
+
+.rt-best-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.rt-best-grid .rt-best-state {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+  padding: 22px 16px;
+  border: 1px dashed #5f5d7e;
+  border-radius: 10px;
+  background: rgba(31, 31, 45, 0.6);
+  color: #c3b0d0;
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 13.5px;
+  text-align: center;
+}
+
+.rt-best-grid .rt-best-state--error {
+  color: #ffb8c1;
+}
