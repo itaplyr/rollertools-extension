@@ -10,7 +10,7 @@
  *   4. Optional live new-item injection on the marketplace list grid.
  *
  * Feature toggles live in storage.local.marketSettings:
- *   { livePriceUpdates: true, ratioBadges: true, serverSort: true, liveItemUpdates: false }
+ *   { livePriceUpdates: true, ratioBadges: true, serverSort: true, liveItemUpdates: true }
  *
  * Ratios always use cached catalog metadata (power/bonus) when available,
  * never page text. Lower RLT/PH and RLT/% are better.
@@ -33,7 +33,7 @@
     livePriceUpdates: true,
     ratioBadges: true,
     serverSort: true,
-    liveItemUpdates: false,
+    liveItemUpdates: true,
   });
   const RT_SORT_LABELS = Object.freeze({ ph: "Best RLT/PH", percent: "Best RLT/%" });
   const LIVE_ITEMS_BATCH_MS = 180;

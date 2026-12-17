@@ -38,7 +38,7 @@
     livePriceUpdates: true,
     ratioBadges: true,
     serverSort: true,
-    liveItemUpdates: false,
+    liveItemUpdates: true,
   });
   const pageState = {
     apiBase: core.DEFAULT_API_BASE,

@@ -12,6 +12,8 @@
   const ROLITOOLS_KEY = "rolitools";
   const HIDDEN_MENU_CLASS = "rt-menu-hidden";
   const SIDEBAR_STORAGE_KEY = "sidebarConfig";
+  const DEFAULT_HIDDEN_LABELS = new Set(["taskwall", "fortune", "leaderboard", "blog"]);
+  const DEFAULT_HIDDEN_TOKENS = ["taskwall", "fortune", "leaderboard", "blog"];
   const PAGE_TITLE = "Rollertools | RollerCoin.com";
   const FALLBACK_TITLE = "RollerCoin.com";
   const ROUTE_POLL_MS = 250;
@@ -44,12 +46,13 @@
 
   /* ---------------------------- Sidebar config --------------------------- */
 
-  const sidebarConfig = { order: null, hidden: [] };
+  // hidden: null = built-in defaults (Taskwall, Fortune, Leaderboard, Blog hidden)
+  const sidebarConfig = { order: null, hidden: null };
   let sidebarConfigLoaded = false;
   let defaultOrderKeys = null;
 
   function normalizeSidebarConfig(raw) {
-    const config = { order: null, hidden: [] };
+    const config = { order: null, hidden: null };
     if (!raw || typeof raw !== "object") return config;
     if (Array.isArray(raw.order)) {
       const seen = new Set();
@@ -63,6 +66,7 @@
     }
     if (Array.isArray(raw.hidden)) {
       const seen = new Set();
+      config.hidden = [];
       for (const key of raw.hidden) {
         if (typeof key !== "string" || !key || key === ROLITOOLS_KEY || seen.has(key)) continue;
         seen.add(key);
@@ -70,6 +74,34 @@
       }
     }
     return config;
+  }
+
+  function isDefaultHiddenMenuItem(item, link, key) {
+    if (key === ROLITOOLS_KEY) return false;
+    const label = getMenuItemLabel(item, link).trim().toLowerCase();
+    if (DEFAULT_HIDDEN_LABELS.has(label)) return true;
+    const dataId = (link.getAttribute("data-menu-id") || "").trim().toLowerCase();
+    const href = (link.getAttribute("href") || "").toLowerCase();
+    const keyLower = String(key || "").toLowerCase();
+    if (dataId && DEFAULT_HIDDEN_TOKENS.some((token) => dataId === token || dataId.includes(token))) return true;
+    if (DEFAULT_HIDDEN_TOKENS.some((token) => href.includes(token) || keyLower.includes(token))) return true;
+    if (keyLower === "path:/rank" || href === "/rank" || href.endsWith("/rank")) return true;
+    return false;
+  }
+
+  function isMenuItemHidden(item, link, key) {
+    if (key === ROLITOOLS_KEY) return false;
+    if (Array.isArray(sidebarConfig.hidden)) return sidebarConfig.hidden.includes(key);
+    return isDefaultHiddenMenuItem(item, link, key);
+  }
+
+  function materializeDefaultHidden(wrapper) {
+    const keys = [];
+    if (!wrapper) return keys;
+    for (const { item, link, key } of menuItemsInDom(wrapper)) {
+      if (isDefaultHiddenMenuItem(item, link, key)) keys.push(key);
+    }
+    return keys;
   }
 
   async function loadSidebarConfig() {
@@ -88,7 +120,7 @@
   async function persistSidebarConfig() {
     const value = {
       order: Array.isArray(sidebarConfig.order) ? sidebarConfig.order.slice() : null,
-      hidden: sidebarConfig.hidden.slice(),
+      hidden: Array.isArray(sidebarConfig.hidden) ? sidebarConfig.hidden.slice() : null,
     };
     try {
       await api.storageSet({ [SIDEBAR_STORAGE_KEY]: value });
@@ -250,7 +282,6 @@
   function getSidebarItems() {
     const wrapper = getMenuWrapper();
     const entries = menuItemsInDom(wrapper);
-    const hiddenSet = new Set(sidebarConfig.hidden);
     return entries.map(({ item, link, key }) => {
       const icon = link.querySelector("img.menu-item-icon");
       return {
@@ -259,7 +290,7 @@
         href: link.getAttribute("href") || "",
         icon: icon ? icon.getAttribute("src") || "" : "",
         isRollertools: key === ROLITOOLS_KEY,
-        hidden: key !== ROLITOOLS_KEY && hiddenSet.has(key),
+        hidden: isMenuItemHidden(item, link, key),
       };
     });
   }
@@ -283,20 +314,18 @@
     if (!item) {
       item = createMenuItem();
 
-      // Default placement: before Leaderboard when present, else append.
-      const before = findLeaderboardItem(wrapper);
-      if (before && before.parentElement === wrapper) {
-        wrapper.insertBefore(item, before);
+      // Default placement: top of the sidebar, before Home.
+      const first = wrapper.querySelector(".roller-menu-item");
+      if (first && first.parentElement === wrapper) {
+        wrapper.insertBefore(item, first);
       } else {
         wrapper.appendChild(item);
       }
     } else if (!hasCustomSidebarOrder()) {
-      // The menu can render incrementally (early observer tick before the
-      // Leaderboard row exists). Keep the default placement before Leaderboard
-      // whenever no custom order is saved.
-      const before = findLeaderboardItem(wrapper);
-      if (before && before.parentElement === wrapper && item.nextElementSibling !== before) {
-        wrapper.insertBefore(item, before);
+      // Keep Rollertools first while no custom order is saved.
+      const first = wrapper.querySelector(".roller-menu-item");
+      if (first && first !== item && first.parentElement === wrapper) {
+        wrapper.insertBefore(item, first);
       }
     }
 
@@ -316,16 +345,6 @@
     }
   }
 
-  function findLeaderboardItem(wrapper) {
-    for (const link of wrapper.querySelectorAll(".roller-menu-item .menu-item-link")) {
-      if (link.closest(`[${MENU_ITEM_ATTR}]`)) continue;
-      if (link.getAttribute("data-menu-id") === "leaderboard" || link.getAttribute("href") === "/rank") {
-        return link.closest(".roller-menu-item");
-      }
-    }
-    return null;
-  }
-
   function hasCustomSidebarOrder() {
     return Array.isArray(sidebarConfig.order) && sidebarConfig.order.length > 0;
   }
@@ -339,15 +358,9 @@
     if (hasCustomSidebarOrder()) return;
     const entries = menuItemsInDom(wrapper).filter((entry) => entry.key !== ROLITOOLS_KEY);
     if (entries.length === 0) return;
+    if (document.readyState !== "complete" && entries.length < 3) return;
     const keys = entries.map((entry) => entry.key);
-    const isLeaderboard = (key) => key === "id:leaderboard" || key === "path:/rank";
-    if (!keys.some(isLeaderboard) && document.readyState !== "complete" && entries.length < 3) return;
-    if (keys.some(isLeaderboard)) {
-      const idx = keys.findIndex(isLeaderboard);
-      keys.splice(idx, 0, ROLITOOLS_KEY);
-    } else {
-      keys.push(ROLITOOLS_KEY);
-    }
+    keys.unshift(ROLITOOLS_KEY);
     defaultOrderKeys = keys;
   }
 
@@ -402,9 +415,8 @@
     const wrapper = getMenuWrapper();
     if (!wrapper) return;
     captureDefaultOrder(wrapper);
-    const hiddenSet = new Set(sidebarConfig.hidden);
-    for (const { item, key } of menuItemsInDom(wrapper)) {
-      const shouldHide = key !== ROLITOOLS_KEY && hiddenSet.has(key);
+    for (const { item, link, key } of menuItemsInDom(wrapper)) {
+      const shouldHide = isMenuItemHidden(item, link, key);
       if (item.classList.contains(HIDDEN_MENU_CLASS) !== shouldHide) {
         item.classList.toggle(HIDDEN_MENU_CLASS, shouldHide);
       }
@@ -433,6 +445,9 @@
       }
     }
     if (clean.length === 0) return getSidebarItems();
+    if (!Array.isArray(sidebarConfig.hidden)) {
+      sidebarConfig.hidden = materializeDefaultHidden(wrapper);
+    }
     sidebarConfig.order = clean;
     applySidebarConfig();
     await persistSidebarConfig();
@@ -441,6 +456,10 @@
 
   async function setSidebarItemHidden(key, hidden) {
     if (typeof key !== "string" || !key || key === ROLITOOLS_KEY) return getSidebarItems();
+    const wrapper = getMenuWrapper();
+    if (!Array.isArray(sidebarConfig.hidden)) {
+      sidebarConfig.hidden = materializeDefaultHidden(wrapper);
+    }
     const set = new Set(sidebarConfig.hidden);
     if (hidden) set.add(key);
     else set.delete(key);
@@ -453,7 +472,7 @@
   async function resetSidebar() {
     const wrapper = getMenuWrapper();
     sidebarConfig.order = null;
-    sidebarConfig.hidden = [];
+    sidebarConfig.hidden = null;
     if (wrapper && Array.isArray(defaultOrderKeys) && defaultOrderKeys.length > 0) {
       reorderMenu(wrapper, defaultOrderKeys);
     }
