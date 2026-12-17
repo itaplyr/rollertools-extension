@@ -6,5 +6,6 @@
   "type": "commonjs",
   "scripts": {
     "test": "node --test tests/"
-  }
+  },
+  "license": "MIT"
 }
