@@ -12,7 +12,7 @@
   const ROLITOOLS_KEY = "rolitools";
   const HIDDEN_MENU_CLASS = "rt-menu-hidden";
   const SIDEBAR_STORAGE_KEY = "sidebarConfig";
-  const PAGE_TITLE = "RoliTools | RollerCoin.com";
+  const PAGE_TITLE = "Rollertools | RollerCoin.com";
   const FALLBACK_TITLE = "RollerCoin.com";
   const ROUTE_POLL_MS = 250;
 
@@ -114,7 +114,7 @@
       pageHtmlPromise = fetch(pageUrl)
         .then((response) => {
           if (!response.ok) {
-            throw new Error(`RoliTools page request failed with HTTP ${response.status}`);
+            throw new Error(`Rollertools page request failed with HTTP ${response.status}`);
           }
           return response.text();
         })
@@ -150,7 +150,7 @@
       if (event.defaultPrevented) return;
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      navigateToRoliTools();
+      navigateToRollertools();
     });
 
     const inner = document.createElement("span");
@@ -162,7 +162,7 @@
     const icon = document.createElement("img");
     icon.className = "menu-item-icon";
     icon.src = menuIconUrl;
-    icon.alt = "RoliTools";
+    icon.alt = "Rollertools";
     icon.width = 24;
     icon.height = 24;
 
@@ -170,7 +170,7 @@
 
     const label = document.createElement("span");
     label.className = "menu-item-label";
-    label.textContent = "RoliTools";
+    label.textContent = "Rollertools";
 
     inner.append(iconWrap, label);
     link.appendChild(inner);
@@ -184,7 +184,7 @@
    * anchor click triggers a document navigation because the injected menu item
    * is outside RollerCoin's React tree.
    */
-  function navigateToRoliTools() {
+  function navigateToRollertools() {
     const target = `/game${TARGET_HASH}`;
     if (location.pathname.replace(/\/+$/, "") === "/game" && location.hash.toLowerCase() === TARGET_HASH) {
       applyRoute();
@@ -230,7 +230,7 @@
   }
 
   function getMenuItemLabel(item, link) {
-    if (isRoliToolsItem(item)) return "RoliTools";
+    if (isRoliToolsItem(item)) return "Rollertools";
     const label = link.querySelector(".menu-item-label");
     const text = label && label.textContent ? label.textContent.trim() : "";
     return text || link.getAttribute("title") || link.getAttribute("aria-label") || link.getAttribute("href") || "Menu item";
@@ -258,7 +258,7 @@
         label: getMenuItemLabel(item, link),
         href: link.getAttribute("href") || "",
         icon: icon ? icon.getAttribute("src") || "" : "",
-        isRoliTools: key === ROLITOOLS_KEY,
+        isRollertools: key === ROLITOOLS_KEY,
         hidden: key !== ROLITOOLS_KEY && hiddenSet.has(key),
       };
     });
@@ -305,7 +305,7 @@
     }
 
     // /game#rolitools is still the /game route for Rollercoin, so its Home item
-    // would also be highlighted. Suppress that while RoliTools is active and
+    // would also be highlighted. Suppress that while Rollertools is active and
     // restore it when the user leaves.
     if (shouldBeActive) {
       for (const other of wrapper.querySelectorAll(".roller-menu-item.active-item")) {
@@ -498,7 +498,7 @@
       try {
         pageUnmount();
       } catch (error) {
-        console.error("[RoliTools] page unmount failed:", error);
+        console.error("[Rollertools] page unmount failed:", error);
       }
     }
     pageUnmount = null;
@@ -559,13 +559,13 @@
           try {
             pageUnmount = pageModule.mount(root) || null;
           } catch (error) {
-            console.error("[RoliTools] page mount failed:", error);
+            console.error("[Rollertools] page mount failed:", error);
           }
         }
         globalThis.RoliToolsMarketplace?.onRouteChange?.();
       })
       .catch((error) => {
-        console.error("[RoliTools] Could not mount the page:", error);
+        console.error("[Rollertools] Could not mount the page:", error);
         if (token === mountToken) {
           if (contentRoot) contentRoot.removeAttribute("data-rolitools-active");
           pageRoot = null;
@@ -710,7 +710,7 @@
         });
       }
     } catch (_error) {
-      /* ignore: the RoliTools page shows a manual restore button */
+      /* ignore: the Rollertools page shows a manual restore button */
     } finally {
       restoringPending = false;
     }

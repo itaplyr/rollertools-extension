@@ -1,5 +1,5 @@
 /*
- * RoliTools background worker (MV3 service worker on Chrome, event page on
+ * Rollertools background worker (MV3 service worker on Chrome, event page on
  * Firefox). Classic script, no build step.
  *
  * Responsibilities:

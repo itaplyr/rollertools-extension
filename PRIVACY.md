@@ -1,8 +1,8 @@
-# RoliTools Extension Privacy Policy
+# Rollertools Extension Privacy Policy
 
 **Effective date:** December 17, 2026
 
-RoliTools ("the Extension") is an open-source browser extension for RollerCoin. It is a community project and is not affiliated with or endorsed by RollerCoin.
+Rollertools ("the Extension") is an open-source browser extension for RollerCoin. It is a community project and is not affiliated with or endorsed by RollerCoin.
 
 ## Data the Extension handles
 

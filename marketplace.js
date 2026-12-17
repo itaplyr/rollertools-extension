@@ -1,5 +1,5 @@
 /*
- * RoliTools RollerCoin page features (content-script context):
+ * Rollertools RollerCoin page features (content-script context):
  *   1. Marketplace card live price indicator + RLT/PH & RLT/% ratio badges.
  *   2. Inventory / owned miner cards: RLT/PH & RLT/% badges from the local
  *      live best ask + cached catalog metadata.
@@ -117,7 +117,7 @@
       try {
         refresh();
       } catch (error) {
-        console.warn("[RoliTools] market refresh failed:", error);
+        console.warn("[Rollertools] market refresh failed:", error);
       }
     }, delay);
   }
@@ -755,7 +755,7 @@
       label.textContent = RT_SORT_LABELS[sort];
       const tag = document.createElement("span");
       tag.className = "rt-native-sort-option__tag";
-      tag.textContent = "RoliTools";
+      tag.textContent = "Rollertools";
       option.append(label, tag);
       listbox.appendChild(option);
     }
@@ -785,7 +785,7 @@
       try {
         ensureNativeSortOptions();
       } catch (error) {
-        console.warn("[RoliTools] sort menu injection failed:", error);
+        console.warn("[Rollertools] sort menu injection failed:", error);
       }
     }, delay);
   }
@@ -1406,7 +1406,7 @@
       try {
         processLiveItemBatch(batch);
       } catch (error) {
-        console.warn("[RoliTools] live new-item injection failed:", error);
+        console.warn("[Rollertools] live new-item injection failed:", error);
       }
     }, LIVE_ITEMS_BATCH_MS);
   }

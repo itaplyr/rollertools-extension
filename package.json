@@ -2,7 +2,7 @@
   "name": "rolitools-extension",
   "version": "0.4.0",
   "private": true,
-  "description": "RoliTools browser extension for RollerCoin (Chrome + Firefox MV3, vanilla JS, no build step).",
+  "description": "Rollertools browser extension for RollerCoin (Chrome + Firefox MV3, vanilla JS, no build step).",
   "type": "commonjs",
   "scripts": {
     "test": "node --test tests/"

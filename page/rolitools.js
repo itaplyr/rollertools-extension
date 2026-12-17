@@ -1,5 +1,5 @@
 /*
- * RoliTools page controller (runs in the content-script context on
+ * Rollertools page controller (runs in the content-script context on
  * rollercoin.com/game#rolitools). Builds the feature hub inside the mounted
  * #rolitools-page fragment: account linking + RollerCoin verification +
  * heartbeat status, sidebar customization and settings (including marketplace
@@ -758,7 +758,7 @@
 
     items.forEach((item, index) => {
       const li = h("li", {
-        class: `rt-sidebar-item${item.hidden ? " is-hidden" : ""}${item.isRoliTools ? " is-rolitools" : ""}`,
+        class: `rt-sidebar-item${item.hidden ? " is-hidden" : ""}${item.isRollertools ? " is-rolitools" : ""}`,
         draggable: "true",
         "data-key": item.key,
       });
@@ -775,17 +775,17 @@
 
       const label = h("span", { class: "rt-sidebar-label" });
       label.append(document.createTextNode(item.label));
-      if (item.isRoliTools) label.appendChild(h("small", { text: "always visible" }));
+      if (item.isRollertools) label.appendChild(h("small", { text: "always visible" }));
 
       const controls = h("span", { class: "rt-sidebar-controls" });
-      const toggle = h("input", { type: "checkbox", checked: !item.hidden, disabled: item.isRoliTools, "aria-label": `Show ${item.label}` });
+      const toggle = h("input", { type: "checkbox", checked: !item.hidden, disabled: item.isRollertools, "aria-label": `Show ${item.label}` });
       toggle.addEventListener("change", async () => {
         if (!contentApi) return;
         await contentApi.setSidebarItemHidden(item.key, !toggle.checked);
         renderSidebar();
         setStatus($("rt-sidebar-status"), `${item.label} ${toggle.checked ? "shown" : "hidden"}.`, "ok");
       });
-      const toggleLabel = h("label", { class: "rt-check", title: item.isRoliTools ? "RoliTools is always visible" : `Show or hide ${item.label}` }, toggle, "Show");
+      const toggleLabel = h("label", { class: "rt-check", title: item.isRollertools ? "Rollertools is always visible" : `Show or hide ${item.label}` }, toggle, "Show");
 
       const up = h("button", { type: "button", class: "rt-icon-btn", title: `Move ${item.label} up`, "aria-label": `Move ${item.label} up`, text: "↑" });
       up.disabled = index === 0;

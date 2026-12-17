@@ -1,5 +1,5 @@
 /*
- * RoliTools options page: API base URL + optional host permission for the
+ * Rollertools options page: API base URL + optional host permission for the
  * configured API origin. Uses the same storage.local key as the in-page
  * settings ("apiBase").
  */
