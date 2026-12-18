@@ -39,6 +39,9 @@
     serverSort: true,
     liveItemUpdates: true,
   });
+  const INTERFACE_SETTINGS_DEFAULTS = Object.freeze({
+    rewardPowerFormatting: true,
+  });
   const pageState = {
     apiBase: core.DEFAULT_API_BASE,
     linkToken: "",
@@ -50,6 +53,7 @@
     oauthNonce: null,
     hintsApplied: false,
     marketSettings: { ...MARKET_SETTINGS_DEFAULTS },
+    interfaceSettings: { ...INTERFACE_SETTINGS_DEFAULTS },
   };
 
   /* ------------------------------ DOM utils ----------------------------- */
@@ -136,6 +140,7 @@
       panel.hidden = panel.getAttribute("data-rt-panel") !== name;
     }
     if (name === "sidebar") renderSidebar();
+    if (name === "interface") renderInterfaceSettings();
     if (name === "settings") {
       renderMarketSettings();
       renderCatalogStatus();
@@ -1130,12 +1135,51 @@
     }
   }
 
+  function normalizeInterfaceSettings(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const next = {};
+    for (const [key, fallback] of Object.entries(INTERFACE_SETTINGS_DEFAULTS)) {
+      next[key] = typeof src[key] === "boolean" ? src[key] : fallback;
+    }
+    return next;
+  }
+
+  const INTERFACE_SETTING_INPUTS = [
+    ["rt-interface-reward-power", "rewardPowerFormatting"],
+  ];
+
+  function renderInterfaceSettings() {
+    for (const [id, key] of INTERFACE_SETTING_INPUTS) {
+      const input = $(id);
+      if (input) input.checked = Boolean(pageState.interfaceSettings[key]);
+    }
+  }
+
+  async function updateInterfaceSetting(key, value) {
+    if (!(key in INTERFACE_SETTINGS_DEFAULTS)) return;
+    const previous = pageState.interfaceSettings;
+    const next = normalizeInterfaceSettings({ ...previous, [key]: Boolean(value) });
+    pageState.interfaceSettings = next;
+    const statusEl = $("rt-interface-settings-status");
+    try {
+      await api.storageSet({ interfaceSettings: next });
+      if (unmounted) return;
+      setStatus(statusEl, "Saved. Changes apply live on RollerCoin pages.", "ok");
+    } catch (error) {
+      if (unmounted) return;
+      pageState.interfaceSettings = normalizeInterfaceSettings(previous);
+      renderInterfaceSettings();
+      setStatus(statusEl, `Could not save interface settings: ${String((error && error.message) || error)}`, "error");
+    }
+  }
+
   async function loadStoredState() {
     let stored = {};
     try {
       stored = await api.storageGet([
         "apiBase",
         "marketSettings",
+        "interfaceSettings",
         "linkToken",
         "linkProfile",
         "linkStatus",
@@ -1148,6 +1192,7 @@
     if (unmounted) return;
     pageState.apiBase = core.normalizeApiBase(stored.apiBase);
     pageState.marketSettings = normalizeMarketSettings(stored.marketSettings);
+    pageState.interfaceSettings = normalizeInterfaceSettings(stored.interfaceSettings);
     pageState.linkToken = typeof stored.linkToken === "string" ? stored.linkToken : "";
     pageState.linkProfile = stored.linkProfile && typeof stored.linkProfile === "object" ? stored.linkProfile : {};
     pageState.linkStatus = stored.linkStatus && typeof stored.linkStatus === "object" ? stored.linkStatus : {};
@@ -1189,12 +1234,17 @@
       pageState.marketSettings = normalizeMarketSettings(changes.marketSettings.newValue);
       renderMarketSettings();
     }
+    if (changes.interfaceSettings) {
+      pageState.interfaceSettings = normalizeInterfaceSettings(changes.interfaceSettings.newValue);
+      renderInterfaceSettings();
+    }
     if (accountDirty) renderAccount();
   }
 
   function renderSettings() {
     syncApiInput(false);
     renderMarketSettings();
+    renderInterfaceSettings();
     renderCatalogStatus();
     renderMarketStatus();
     renderApiTestButton();
@@ -1288,6 +1338,11 @@
       const input = $(id);
       if (!input) continue;
       input.addEventListener("change", () => updateMarketSetting(key, input.checked));
+    }
+    for (const [id, key] of INTERFACE_SETTING_INPUTS) {
+      const input = $(id);
+      if (!input) continue;
+      input.addEventListener("change", () => updateInterfaceSetting(key, input.checked));
     }
     const catalogRefresh = $("rt-catalog-refresh");
     if (catalogRefresh) {

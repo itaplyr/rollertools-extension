@@ -35,6 +35,9 @@
     serverSort: true,
     liveItemUpdates: true,
   });
+  const DEFAULT_INTERFACE_SETTINGS = Object.freeze({
+    rewardPowerFormatting: true,
+  });
   const RT_SORT_LABELS = Object.freeze({ ph: "Best RLT/PH", percent: "Best RLT/%" });
   const LIVE_ITEMS_BATCH_MS = 180;
   const LIVE_ITEMS_MAX_BATCH = 3;
@@ -53,7 +56,9 @@
   };
 
   let marketSettings = { ...DEFAULT_MARKET_SETTINGS };
+  let interfaceSettings = { ...DEFAULT_INTERFACE_SETTINGS };
   let settingsLiveUpdateSeen = false;
+  let interfaceSettingsLiveUpdateSeen = false;
 
   let started = false;
   let refreshTimer = null;
@@ -105,6 +110,15 @@
     const out = {};
     for (const key of Object.keys(DEFAULT_MARKET_SETTINGS)) {
       out[key] = typeof src[key] === "boolean" ? src[key] : DEFAULT_MARKET_SETTINGS[key];
+    }
+    return out;
+  }
+
+  function normalizeInterfaceSettings(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const out = {};
+    for (const key of Object.keys(DEFAULT_INTERFACE_SETTINGS)) {
+      out[key] = typeof src[key] === "boolean" ? src[key] : DEFAULT_INTERFACE_SETTINGS[key];
     }
     return out;
   }
@@ -274,10 +288,28 @@
     const blocks = document.querySelectorAll(".reward-modal-power");
     for (const block of blocks) {
       for (const p of block.querySelectorAll("p")) {
+        if (!interfaceSettings.rewardPowerFormatting) {
+          if (p.dataset && p.dataset.rtPowerOriginal !== undefined) {
+            p.textContent = p.dataset.rtPowerOriginal;
+            delete p.dataset.rtPowerOriginal;
+          }
+          continue;
+        }
         const current = p.textContent || "";
         if (!/\/\s*s\b/i.test(current)) continue;
-        const formatted = core.formatPowerText(current);
-        if (formatted && formatted !== current.trim()) p.textContent = formatted;
+        let source = current;
+        if (p.dataset && p.dataset.rtPowerOriginal !== undefined) {
+          const original = p.dataset.rtPowerOriginal;
+          const previousFormatted = core.formatPowerText(original);
+          if (current === original || current === previousFormatted) source = original;
+          else delete p.dataset.rtPowerOriginal;
+        }
+        const formatted = core.formatPowerText(source);
+        if (!formatted) continue;
+        if (formatted !== current.trim()) {
+          if (p.dataset && p.dataset.rtPowerOriginal === undefined) p.dataset.rtPowerOriginal = current;
+          p.textContent = formatted;
+        }
       }
     }
   }
@@ -1479,27 +1511,42 @@
   }
 
   function onStorageChanged(changes) {
-    if (!changes || !changes.marketSettings) return;
-    settingsLiveUpdateSeen = true;
-    marketSettings = normalizeMarketSettings(changes.marketSettings.newValue);
-    applySettingsLive();
+    if (!changes) return;
+    let marketChanged = false;
+    if (changes.marketSettings) {
+      settingsLiveUpdateSeen = true;
+      marketSettings = normalizeMarketSettings(changes.marketSettings.newValue);
+      marketChanged = true;
+    }
+    if (changes.interfaceSettings) {
+      interfaceSettingsLiveUpdateSeen = true;
+      interfaceSettings = normalizeInterfaceSettings(changes.interfaceSettings.newValue);
+      scheduleRefresh(0);
+    }
+    if (marketChanged) applySettingsLive();
   }
 
   async function loadMarketSettings() {
     try {
-      const stored = await api.storageGet("marketSettings");
-      if (
-        !settingsLiveUpdateSeen &&
-        stored &&
-        typeof stored === "object" &&
-        Object.prototype.hasOwnProperty.call(stored, "marketSettings")
-      ) {
-        marketSettings = normalizeMarketSettings(stored.marketSettings);
+      const stored = await api.storageGet(["marketSettings", "interfaceSettings"]);
+      if (stored && typeof stored === "object") {
+        if (
+          !settingsLiveUpdateSeen &&
+          Object.prototype.hasOwnProperty.call(stored, "marketSettings")
+        ) {
+          marketSettings = normalizeMarketSettings(stored.marketSettings);
+        }
+        if (
+          !interfaceSettingsLiveUpdateSeen &&
+          Object.prototype.hasOwnProperty.call(stored, "interfaceSettings")
+        ) {
+          interfaceSettings = normalizeInterfaceSettings(stored.interfaceSettings);
+        }
       }
     } catch (_error) {
       /* keep defaults */
     }
-    if (!settingsLiveUpdateSeen) applySettingsLive();
+    if (!settingsLiveUpdateSeen || !interfaceSettingsLiveUpdateSeen) applySettingsLive();
   }
 
   /* ------------------------------- Main --------------------------------- */

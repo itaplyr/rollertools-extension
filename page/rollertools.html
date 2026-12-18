@@ -10,6 +10,7 @@
   <button type="button" class="rt-tab is-active" role="tab" id="rt-tab-account" aria-selected="true" aria-controls="rt-panel-account" tabindex="0" data-rt-tab="account">Account</button>
   <button type="button" class="rt-tab" role="tab" id="rt-tab-sidebar" aria-selected="false" aria-controls="rt-panel-sidebar" tabindex="-1" data-rt-tab="sidebar">Sidebar</button>
   <button type="button" class="rt-tab" role="tab" id="rt-tab-market" aria-selected="false" aria-controls="rt-panel-market" tabindex="-1" data-rt-tab="market">Market</button>
+  <button type="button" class="rt-tab" role="tab" id="rt-tab-interface" aria-selected="false" aria-controls="rt-panel-interface" tabindex="-1" data-rt-tab="interface">Interface</button>
   <button type="button" class="rt-tab" role="tab" id="rt-tab-settings" aria-selected="false" aria-controls="rt-panel-settings" tabindex="-1" data-rt-tab="settings">Settings &amp; data</button>
 </nav>
 
@@ -143,6 +144,30 @@
         </label>
       </div>
       <p id="rt-market-settings-status" class="rt-inline-status" aria-live="polite"></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== INTERFACE ============================== -->
+<section class="rt-tab-panel" id="rt-panel-interface" data-rt-panel="interface" role="tabpanel" aria-labelledby="rt-tab-interface" hidden>
+  <div class="rt-panel">
+    <div class="rt-panel__head">
+      <div>
+        <h2>Interface</h2>
+        <p class="rt-panel__sub">Choose how Rollertools adjusts RollerCoin's interface. Changes apply live on RollerCoin pages.</p>
+      </div>
+    </div>
+    <div class="rt-market-settings" id="rt-interface-settings">
+      <div class="rt-market-list">
+        <label class="rt-market-row" for="rt-interface-reward-power">
+          <input type="checkbox" class="rt-switch" id="rt-interface-reward-power" name="rewardPowerFormatting" role="switch" aria-describedby="rt-interface-reward-power-desc">
+          <span class="rt-market-row__text">
+            <span class="rt-market-row__label">Reward modal power formatting</span>
+            <span class="rt-market-row__desc" id="rt-interface-reward-power-desc">Format RollerCoin reward modal power values (for example <code>10000000 Gh/s</code>) as <code>Ph/s</code> or <code>Eh/s</code> depending on the miner's power.</span>
+          </span>
+        </label>
+      </div>
+      <p id="rt-interface-settings-status" class="rt-inline-status" aria-live="polite"></p>
     </div>
   </div>
 </section>
