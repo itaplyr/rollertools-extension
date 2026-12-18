@@ -1,6 +1,6 @@
 # Rollertools Extension Privacy Policy
 
-**Effective date:** December 17, 2026
+**Effective date:** December 18, 2026
 
 Rollertools ("the Extension") is an open-source browser extension for RollerCoin. It is a community project and is not affiliated with or endorsed by RollerCoin.
 
@@ -10,13 +10,13 @@ Rollertools ("the Extension") is an open-source browser extension for RollerCoin
 On `rollercoin.com` and `www.rollercoin.com`, the Extension reads the user's RollerCoin session values from the site's `localStorage` (access token and refresh token) and the site's CSRF cookie, and uses them only locally in the browser to call RollerCoin endpoints and open RollerCoin's live market WebSocket on the user's behalf. These tokens, refresh tokens, and cookies are **not** sent to the Rollergods API, the developer, or any third party, and are not logged by the Extension.
 
 ### Settings stored in the browser
-The Extension stores settings and state locally using the browser's extension storage (`chrome.storage.local` / `browser.storage.local`): the configured API base URL, sidebar layout, market display toggles, cached item-catalog metadata, cached link/verification status, heartbeat timestamps, and a temporary record used to restore a RollerCoin display name after verification.
+The Extension stores settings and state locally using the browser's extension storage (`chrome.storage.local` / `browser.storage.local`): the configured API base URL, sidebar layout, market display toggles, cached item-catalog metadata, cached link/verification status, and a temporary record used to restore a RollerCoin display name after verification.
 
 ### Optional account linking and verification
 Only if the user chooses to connect their Discord account and verify their RollerCoin profile, the Extension:
 - uses Discord OAuth through the configured Rollergods API and stores the resulting extension link token locally;
-- sends the link token and periodic heartbeat (extension version and timestamp) to the configured Rollergods API;
-- sends the user's Discord account ID/username and RollerCoin public profile information (User ID, profile code, display name, avatar, and league) to the configured Rollergods API for linking/verification;
+- sends the user's Discord account ID, username, and avatar URL to the configured Rollergods API, and loads the avatar image from Discord's CDN in the browser;
+- sends the user's RollerCoin public profile information (User ID, profile code, display name, avatar, and league) to the configured Rollergods API for linking/verification;
 - temporarily changes the user's RollerCoin display name to a one-time verification code and restores the original name afterwards.
 
 The API base URL can be the default Rollergods server or a self-hosted server configured by the user. When an API base URL is configured, marketplace requests (item catalog, miner rankings, and related API calls) are sent to that server.

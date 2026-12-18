@@ -2,14 +2,15 @@
   "use strict";
 
   const TARGET_PATH = /^\/game\/?$/;
-  const TARGET_HASH = "#rolitools";
+  const TARGET_HASH = "#rollertools";
   const LEGACY_PATH = /^\/game\/rolitools\/?$/;
+  const LEGACY_HASH = "#rolitools";
   const ALLOWED_HOSTS = new Set(["rollercoin.com", "www.rollercoin.com"]);
-  const PAGE_ID = "rolitools-page";
-  const PAGE_PATH = "page/rolitools.html";
+  const PAGE_ID = "rollertools-page";
+  const PAGE_PATH = "page/rollertools.html";
   const MENU_ICON_PATH = "icons/menu-icon.svg";
-  const MENU_ITEM_ATTR = "data-rolitools-menu-item";
-  const ROLITOOLS_KEY = "rolitools";
+  const MENU_ITEM_ATTR = "data-rollertools-menu-item";
+  const ROLLERTOOLS_KEY = "rollertools";
   const HIDDEN_MENU_CLASS = "rt-menu-hidden";
   const SIDEBAR_STORAGE_KEY = "sidebarConfig";
   const DEFAULT_HIDDEN_LABELS = new Set(["taskwall", "fortune", "leaderboard", "blog"]);
@@ -20,13 +21,25 @@
 
   const runtime = globalThis.browser?.runtime ?? globalThis.chrome?.runtime;
   if (!runtime) return;
-  const api = globalThis.RoliToolsApi;
+  const api = globalThis.RollertoolsApi;
   if (!api) return;
 
-  // Keep old bookmarks from landing on Rollercoin's 404 route.
-  if (ALLOWED_HOSTS.has(location.hostname) && LEGACY_PATH.test(location.pathname)) {
-    location.replace(`/game${TARGET_HASH}`);
-    return;
+  // Keep old RoliTools bookmarks working:
+  //  - /game/rolitools is RollerCoin's 404 route, so replace it and reload at /game.
+  //  - /game#rolitools is the same document as /game, so just rewrite the hash
+  //    and let this script continue (content scripts do not rerun on hash changes).
+  if (ALLOWED_HOSTS.has(location.hostname)) {
+    if (LEGACY_PATH.test(location.pathname)) {
+      location.replace(`/game${TARGET_HASH}`);
+      return;
+    }
+    if (TARGET_PATH.test(location.pathname) && location.hash.toLowerCase() === LEGACY_HASH) {
+      try {
+        window.history.replaceState(window.history.state, "", `/game${TARGET_HASH}`);
+      } catch (_error) {
+        /* fall through: the normal route check below simply sees a non-target hash */
+      }
+    }
   }
 
   const pageUrl = runtime.getURL(PAGE_PATH);
@@ -68,7 +81,7 @@
       const seen = new Set();
       config.hidden = [];
       for (const key of raw.hidden) {
-        if (typeof key !== "string" || !key || key === ROLITOOLS_KEY || seen.has(key)) continue;
+        if (typeof key !== "string" || !key || key === ROLLERTOOLS_KEY || seen.has(key)) continue;
         seen.add(key);
         config.hidden.push(key);
       }
@@ -77,7 +90,7 @@
   }
 
   function isDefaultHiddenMenuItem(item, link, key) {
-    if (key === ROLITOOLS_KEY) return false;
+    if (key === ROLLERTOOLS_KEY) return false;
     const label = getMenuItemLabel(item, link).trim().toLowerCase();
     if (DEFAULT_HIDDEN_LABELS.has(label)) return true;
     const dataId = (link.getAttribute("data-menu-id") || "").trim().toLowerCase();
@@ -90,7 +103,7 @@
   }
 
   function isMenuItemHidden(item, link, key) {
-    if (key === ROLITOOLS_KEY) return false;
+    if (key === ROLLERTOOLS_KEY) return false;
     if (Array.isArray(sidebarConfig.hidden)) return sidebarConfig.hidden.includes(key);
     return isDefaultHiddenMenuItem(item, link, key);
   }
@@ -177,7 +190,7 @@
     const link = document.createElement("a");
     link.className = "menu-item-link";
     link.href = `/game${TARGET_HASH}`;
-    link.setAttribute("data-menu-id", "rolitools");
+    link.setAttribute("data-menu-id", "rollertools");
     link.addEventListener("click", (event) => {
       if (event.defaultPrevented) return;
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -211,7 +224,7 @@
   }
 
   /**
-   * Navigate to /game#rolitools without a full page reload so RollerCoin's SPA
+   * Navigate to /game#rollertools without a full page reload so RollerCoin's SPA
    * router switches to /game instantly (no RollerCoin loading screen). A plain
    * anchor click triggers a document navigation because the injected menu item
    * is outside RollerCoin's React tree.
@@ -242,12 +255,12 @@
     applyRoute();
   }
 
-  function isRoliToolsItem(item) {
+  function isRollertoolsItem(item) {
     return Boolean(item && item.hasAttribute && item.hasAttribute(MENU_ITEM_ATTR));
   }
 
   function getMenuKey(item, link) {
-    if (isRoliToolsItem(item)) return ROLITOOLS_KEY;
+    if (isRollertoolsItem(item)) return ROLLERTOOLS_KEY;
     const dataId = link.getAttribute("data-menu-id");
     if (dataId) return `id:${dataId}`;
     const href = link.getAttribute("href") || "";
@@ -262,7 +275,7 @@
   }
 
   function getMenuItemLabel(item, link) {
-    if (isRoliToolsItem(item)) return "Rollertools";
+    if (isRollertoolsItem(item)) return "Rollertools";
     const label = link.querySelector(".menu-item-label");
     const text = label && label.textContent ? label.textContent.trim() : "";
     return text || link.getAttribute("title") || link.getAttribute("aria-label") || link.getAttribute("href") || "Menu item";
@@ -289,7 +302,7 @@
         label: getMenuItemLabel(item, link),
         href: link.getAttribute("href") || "",
         icon: icon ? icon.getAttribute("src") || "" : "",
-        isRollertools: key === ROLITOOLS_KEY,
+        isRollertools: key === ROLLERTOOLS_KEY,
         hidden: isMenuItemHidden(item, link, key),
       };
     });
@@ -333,7 +346,7 @@
       item.classList.toggle("active-item", shouldBeActive);
     }
 
-    // /game#rolitools is still the /game route for Rollercoin, so its Home item
+    // /game#rollertools is still the /game route for Rollercoin, so its Home item
     // would also be highlighted. Suppress that while Rollertools is active and
     // restore it when the user leaves.
     if (shouldBeActive) {
@@ -356,11 +369,11 @@
    */
   function captureDefaultOrder(wrapper) {
     if (hasCustomSidebarOrder()) return;
-    const entries = menuItemsInDom(wrapper).filter((entry) => entry.key !== ROLITOOLS_KEY);
+    const entries = menuItemsInDom(wrapper).filter((entry) => entry.key !== ROLLERTOOLS_KEY);
     if (entries.length === 0) return;
     if (document.readyState !== "complete" && entries.length < 3) return;
     const keys = entries.map((entry) => entry.key);
-    keys.unshift(ROLITOOLS_KEY);
+    keys.unshift(ROLLERTOOLS_KEY);
     defaultOrderKeys = keys;
   }
 
@@ -455,7 +468,7 @@
   }
 
   async function setSidebarItemHidden(key, hidden) {
-    if (typeof key !== "string" || !key || key === ROLITOOLS_KEY) return getSidebarItems();
+    if (typeof key !== "string" || !key || key === ROLLERTOOLS_KEY) return getSidebarItems();
     const wrapper = getMenuWrapper();
     if (!Array.isArray(sidebarConfig.hidden)) {
       sidebarConfig.hidden = materializeDefaultHidden(wrapper);
@@ -495,8 +508,8 @@
   }
 
   function clearActiveContent() {
-    document.querySelectorAll(".content[data-rolitools-active]").forEach((el) => {
-      el.removeAttribute("data-rolitools-active");
+    document.querySelectorAll(".content[data-rollertools-active]").forEach((el) => {
+      el.removeAttribute("data-rollertools-active");
     });
   }
 
@@ -528,16 +541,16 @@
     if (!content) return;
 
     if (contentRoot && contentRoot !== content) {
-      if (contentRoot.hasAttribute("data-rolitools-active")) {
-        contentRoot.removeAttribute("data-rolitools-active");
+      if (contentRoot.hasAttribute("data-rollertools-active")) {
+        contentRoot.removeAttribute("data-rollertools-active");
       }
       if (pageRoot) pageRoot.remove();
       pageRoot = null;
     }
     contentRoot = content;
 
-    if (!content.hasAttribute("data-rolitools-active")) {
-      content.setAttribute("data-rolitools-active", "");
+    if (!content.hasAttribute("data-rollertools-active")) {
+      content.setAttribute("data-rollertools-active", "");
     }
 
     if (pageRoot && pageRoot.isConnected && pageRoot.parentElement === content) {
@@ -559,10 +572,10 @@
         if (!targetContent) return;
 
         if (contentRoot && contentRoot !== targetContent) {
-          contentRoot.removeAttribute("data-rolitools-active");
+          contentRoot.removeAttribute("data-rollertools-active");
         }
         contentRoot = targetContent;
-        contentRoot.setAttribute("data-rolitools-active", "");
+        contentRoot.setAttribute("data-rollertools-active", "");
 
         if (pageRoot && pageRoot.isConnected) return;
 
@@ -573,7 +586,7 @@
         wirePageControls(root);
         contentRoot.appendChild(root);
         pageRoot = root;
-        const pageModule = globalThis.RoliToolsPage;
+        const pageModule = globalThis.RollertoolsPage;
         if (pageModule && typeof pageModule.mount === "function") {
           try {
             pageUnmount = pageModule.mount(root) || null;
@@ -581,12 +594,12 @@
             console.error("[Rollertools] page mount failed:", error);
           }
         }
-        globalThis.RoliToolsMarketplace?.onRouteChange?.();
+        globalThis.RollertoolsMarketplace?.onRouteChange?.();
       })
       .catch((error) => {
         console.error("[Rollertools] Could not mount the page:", error);
         if (token === mountToken) {
-          if (contentRoot) contentRoot.removeAttribute("data-rolitools-active");
+          if (contentRoot) contentRoot.removeAttribute("data-rollertools-active");
           pageRoot = null;
         }
       });
@@ -600,7 +613,7 @@
       pageRoot = null;
     }
     if (contentRoot) {
-      contentRoot.removeAttribute("data-rolitools-active");
+      contentRoot.removeAttribute("data-rollertools-active");
       contentRoot = null;
     }
     clearActiveContent();
@@ -666,7 +679,7 @@
 
     if (target) {
       activatePage();
-    } else if (pageRoot || contentRoot || document.querySelector(".content[data-rolitools-active]")) {
+    } else if (pageRoot || contentRoot || document.querySelector(".content[data-rollertools-active]")) {
       deactivatePage();
     }
   }
@@ -683,7 +696,7 @@
   function applyRoute() {
     if (!document.documentElement) return;
     syncDom();
-    globalThis.RoliToolsMarketplace?.onRouteChange?.();
+    globalThis.RollertoolsMarketplace?.onRouteChange?.();
   }
 
   function startObserver() {
@@ -703,7 +716,7 @@
    */
   async function tryPendingRestore() {
     if (restoringPending) return;
-    const session = globalThis.RoliToolsSession;
+    const session = globalThis.RollertoolsSession;
     if (!session) return;
     restoringPending = true;
     try {
@@ -735,20 +748,9 @@
     }
   }
 
-  async function heartbeatIfStale() {
-    try {
-      const stored = await api.storageGet(["linkToken", "heartbeat"]);
-      if (!stored.linkToken) return;
-      const last = stored.heartbeat && Number(stored.heartbeat.lastAttemptAt || stored.heartbeat.lastSentAt);
-      if (!last || Date.now() - last > 45000) api.heartbeatNow();
-    } catch (_error) {
-      /* ignore */
-    }
-  }
-
   /* -------------------------- Public page bridge ------------------------- */
 
-  globalThis.RoliToolsContent = {
+  globalThis.RollertoolsContent = {
     getSidebarItems,
     setSidebarOrder,
     setSidebarItemHidden,
@@ -778,10 +780,9 @@
     () => {
       startObserver();
       applyRoute();
-      if (globalThis.RoliToolsCatalog) globalThis.RoliToolsCatalog.load().catch(() => {});
-      if (globalThis.RoliToolsMarket) globalThis.RoliToolsMarket.start();
+      if (globalThis.RollertoolsCatalog) globalThis.RollertoolsCatalog.load().catch(() => {});
+      if (globalThis.RollertoolsMarket) globalThis.RollertoolsMarket.start();
       tryPendingRestore();
-      heartbeatIfStale();
     },
     { once: true }
   );
@@ -804,10 +805,7 @@
   }, ROUTE_POLL_MS);
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      applyRoute();
-      heartbeatIfStale();
-    }
+    if (document.visibilityState === "visible") applyRoute();
   });
 
   // React to storage changes made in other tabs / extension pages.
@@ -820,8 +818,7 @@
       applySidebarConfig();
     }
     if (changes.apiBase) {
-      globalThis.RoliToolsCatalog?.refresh?.({ force: true }).catch?.(() => {});
+      globalThis.RollertoolsCatalog?.refresh?.({ force: true }).catch?.(() => {});
     }
-    if (changes.linkToken && changes.linkToken.newValue) heartbeatIfStale();
   });
 })();

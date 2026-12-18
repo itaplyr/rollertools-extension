@@ -6,7 +6,7 @@
 (function () {
   "use strict";
 
-  const core = globalThis.RoliToolsCore;
+  const core = globalThis.RollertoolsCore;
   const isBrowserApi = typeof globalThis.browser !== "undefined" && globalThis.browser && globalThis.browser.runtime;
   const ext = isBrowserApi ? globalThis.browser : globalThis.chrome;
 

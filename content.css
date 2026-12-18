@@ -1,13 +1,13 @@
 /*
  * Host-page integration styles for RollerCoin.
- *  - RoliTools page replaces the .content area on /game#rolitools.
+ *  - Rollertools page replaces the .content area on /game#rollertools.
  *  - Sidebar customization hides toggled menu items.
  *  - Marketplace / inventory badges, native-sort menu options, and the
  *    server-sorted grid/pager are injected into RollerCoin's own pages;
  *    all classes are prefixed with rt-.
  */
 
-.content[data-rolitools-active] > :not(#rolitools-page) {
+.content[data-rollertools-active] > :not(#rollertools-page) {
   display: none !important;
 }
 

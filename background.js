@@ -7,21 +7,21 @@
  *    are not limited by the RollerCoin page's CORS rules;
  *  - store the extension link token (never logged, never sent anywhere except
  *    our API as a Bearer token);
- *  - send the periodic heartbeat with chrome.alarms / browser.alarms.
+ *  - seed the default API base on install/startup.
  */
-if (typeof RoliToolsCore === "undefined" && typeof importScripts === "function") {
+if (typeof RollertoolsCore === "undefined" && typeof importScripts === "function") {
   importScripts("lib/core.js");
 }
 
 (function () {
   "use strict";
 
-  const core = globalThis.RoliToolsCore;
+  const core = globalThis.RollertoolsCore;
   const isBrowserApi = typeof globalThis.browser !== "undefined" && globalThis.browser && globalThis.browser.runtime;
   const ext = isBrowserApi ? globalThis.browser : globalThis.chrome;
-  const ALARM_NAME = "rt-heartbeat";
   const ALLOWED_PATH = /^\/(?:api\/|health(?:\?|$))/;
-  let heartbeatInFlight = null;
+  const ACTION_URL = "https://rollercoin.com/game#rollertools";
+  const ACTION_TAB_PATTERNS = ["https://rollercoin.com/*", "https://www.rollercoin.com/*"];
 
   /* ------------------------- Cross-browser wrappers --------------------- */
 
@@ -47,41 +47,6 @@ if (typeof RoliToolsCore === "undefined" && typeof importScripts === "function")
     });
   }
 
-  function alarmGet(name) {
-    if (!ext.alarms) return Promise.resolve(null);
-    if (isBrowserApi) return ext.alarms.get(name);
-    return new Promise((resolve) => {
-      try {
-        ext.alarms.get(name, (alarm) => resolve(alarm || null));
-      } catch (_error) {
-        resolve(null);
-      }
-    });
-  }
-
-  function alarmCreate(name, info) {
-    if (!ext.alarms) return Promise.resolve();
-    try {
-      const result = ext.alarms.create(name, info);
-      if (result && typeof result.then === "function") return result.catch(() => {});
-    } catch (_error) {
-      /* ignore */
-    }
-    return Promise.resolve();
-  }
-
-  function alarmClear(name) {
-    if (!ext.alarms) return Promise.resolve();
-    if (isBrowserApi) return ext.alarms.clear(name).catch(() => {});
-    return new Promise((resolve) => {
-      try {
-        ext.alarms.clear(name, () => resolve());
-      } catch (_error) {
-        resolve();
-      }
-    });
-  }
-
   function createTab(url) {
     if (isBrowserApi) return ext.tabs.create({ url, active: true });
     return new Promise((resolve, reject) => {
@@ -91,6 +56,77 @@ if (typeof RoliToolsCore === "undefined" && typeof importScripts === "function")
         else resolve(tab);
       });
     });
+  }
+
+  function queryTabs(query) {
+    if (!ext.tabs || typeof ext.tabs.query !== "function") return Promise.resolve([]);
+    if (isBrowserApi) return ext.tabs.query(query).catch(() => []);
+    return new Promise((resolve) => {
+      try {
+        ext.tabs.query(query, (tabs) => {
+          void ext.runtime.lastError;
+          resolve(Array.isArray(tabs) ? tabs : []);
+        });
+      } catch (_error) {
+        resolve([]);
+      }
+    });
+  }
+
+  function updateTab(tabId, props) {
+    if (isBrowserApi) return ext.tabs.update(tabId, props).catch(() => null);
+    return new Promise((resolve) => {
+      try {
+        ext.tabs.update(tabId, props, (tab) => {
+          void ext.runtime.lastError;
+          resolve(tab || null);
+        });
+      } catch (_error) {
+        resolve(null);
+      }
+    });
+  }
+
+  function focusWindow(windowId) {
+    if (windowId === undefined || !ext.windows || typeof ext.windows.update !== "function") return Promise.resolve();
+    if (isBrowserApi) return ext.windows.update(windowId, { focused: true }).catch(() => {});
+    return new Promise((resolve) => {
+      try {
+        ext.windows.update(windowId, { focused: true }, () => {
+          void ext.runtime.lastError;
+          resolve();
+        });
+      } catch (_error) {
+        resolve();
+      }
+    });
+  }
+
+  function isRollertoolsTabUrl(url) {
+    if (typeof url !== "string") return false;
+    try {
+      const parsed = new URL(url);
+      return (
+        (parsed.hostname === "rollercoin.com" || parsed.hostname === "www.rollercoin.com") &&
+        /^\/game\/?$/.test(parsed.pathname) &&
+        parsed.hash.toLowerCase() === "#rollertools"
+      );
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  async function openRollertoolsPage() {
+    const tabs = await queryTabs({ url: ACTION_TAB_PATTERNS });
+    const tab = tabs.find((candidate) => candidate && candidate.active) || tabs[0];
+    if (tab && tab.id !== undefined) {
+      const props = { active: true };
+      if (!isRollertoolsTabUrl(tab.url)) props.url = ACTION_URL;
+      const updated = await updateTab(tab.id, props);
+      if (tab.windowId !== undefined) await focusWindow(tab.windowId);
+      if (updated || props.url === undefined) return;
+    }
+    await createTab(ACTION_URL).catch(() => {});
   }
 
   function permissionContains(origins) {
@@ -106,109 +142,6 @@ if (typeof RoliToolsCore === "undefined" && typeof importScripts === "function")
         resolve(false);
       }
     });
-  }
-
-  /* ------------------------------ Heartbeat ----------------------------- */
-
-  async function getLinkToken() {
-    try {
-      const stored = await storageGet("linkToken");
-      return typeof stored.linkToken === "string" && stored.linkToken ? stored.linkToken : "";
-    } catch (_error) {
-      return "";
-    }
-  }
-
-  async function ensureHeartbeatAlarm() {
-    const token = await getLinkToken();
-    if (!token) {
-      await alarmClear(ALARM_NAME);
-      return;
-    }
-    const existing = await alarmGet(ALARM_NAME);
-    if (!existing) {
-      await alarmCreate(ALARM_NAME, { delayInMinutes: 1, periodInMinutes: 1 });
-    }
-  }
-
-  function performHeartbeat(reason) {
-    if (heartbeatInFlight) return heartbeatInFlight;
-    heartbeatInFlight = (async () => {
-      let stored = {};
-      try {
-        stored = await storageGet(["apiBase", "linkToken"]);
-      } catch (_error) {
-        stored = {};
-      }
-      const base = core.normalizeApiBase(stored.apiBase);
-      const token = typeof stored.linkToken === "string" ? stored.linkToken : "";
-      const sentAt = Date.now();
-      if (!token) {
-        await storageSet({
-          heartbeat: { lastSentAt: sentAt, lastAttemptAt: sentAt, ok: false, skipped: true, error: "Not linked", reason: reason || "alarm" },
-        }).catch(() => {});
-        return { ok: false, skipped: true, error: "Not linked" };
-      }
-      let status = 0;
-      let ok = false;
-      let error = null;
-      let data = null;
-      let version = "";
-      try {
-        version = ext.runtime.getManifest().version || "";
-      } catch (_error) {
-        version = "";
-      }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
-      try {
-        const res = await fetch(`${base}/api/extension/heartbeat`, {
-          method: "POST",
-          credentials: "omit",
-          cache: "no-store",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ client: "rolitools-extension", version, at: new Date(sentAt).toISOString() }),
-          signal: controller.signal,
-        });
-        status = res.status;
-        try {
-          const text = await res.text();
-          data = text ? JSON.parse(text) : null;
-        } catch (_error) {
-          data = null;
-        }
-        ok = res.ok && (!data || data.ok !== false);
-        if (!ok) {
-          const reasonText = data && (typeof data.error === "string" ? data.error : data.error && data.error.message);
-          error = reasonText || `HTTP ${res.status}`;
-        }
-      } catch (fetchError) {
-        error =
-          fetchError && fetchError.name === "AbortError"
-            ? "Heartbeat timed out"
-            : `Heartbeat failed: ${String((fetchError && fetchError.message) || fetchError)}`;
-      } finally {
-        clearTimeout(timer);
-      }
-      const record = {
-        lastSentAt: sentAt,
-        lastAttemptAt: sentAt,
-        ok,
-        status,
-        error,
-        reason: reason || "alarm",
-      };
-      await storageSet({ heartbeat: record }).catch(() => {});
-      return { ok, status, error, data };
-    })();
-    heartbeatInFlight.finally(() => {
-      heartbeatInFlight = null;
-    });
-    return heartbeatInFlight;
   }
 
   /* ------------------------------ API proxy ----------------------------- */
@@ -317,9 +250,6 @@ if (typeof RoliToolsCore === "undefined" && typeof importScripts === "function")
       case "RT_OPEN_TAB":
         work = handleOpenTab(message);
         break;
-      case "RT_HEARTBEAT_NOW":
-        work = performHeartbeat("manual");
-        break;
       case "RT_CHECK_PERMISSION":
         work = handleCheckPermission(message);
         break;
@@ -332,28 +262,9 @@ if (typeof RoliToolsCore === "undefined" && typeof importScripts === "function")
     return true;
   });
 
-  if (ext.storage && ext.storage.onChanged) {
-    ext.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName && areaName !== "local") return;
-      const changed = changes || {};
-      if (changed.apiBase) {
-        ensureHeartbeatAlarm().catch(() => {});
-      }
-      if (changed.linkToken) {
-        const token = changed.linkToken.newValue;
-        ensureHeartbeatAlarm()
-          .then(() => {
-            if (typeof token === "string" && token) return performHeartbeat("linked");
-            return null;
-          })
-          .catch(() => {});
-      }
-    });
-  }
-
-  if (ext.alarms && ext.alarms.onAlarm) {
-    ext.alarms.onAlarm.addListener((alarm) => {
-      if (alarm && alarm.name === ALARM_NAME) performHeartbeat("alarm").catch(() => {});
+  if (ext.action && ext.action.onClicked) {
+    ext.action.onClicked.addListener(() => {
+      openRollertoolsPage().catch(() => {});
     });
   }
 
@@ -365,22 +276,11 @@ if (typeof RoliToolsCore === "undefined" && typeof importScripts === "function")
       } catch (_error) {
         /* ignore */
       }
-      await ensureHeartbeatAlarm().catch(() => {});
     })();
   });
 
-  ext.runtime.onStartup.addListener(() => {
-    ensureHeartbeatAlarm()
-      .then(() => getLinkToken())
-      .then((token) => {
-        if (token) return performHeartbeat("startup");
-        return null;
-      })
-      .catch(() => {});
-  });
-
-  // The service worker may be woken by an alarm without onStartup firing;
-  // make sure defaults/alarm state exist whenever this script evaluates.
+  // The service worker may be woken without onInstalled firing;
+  // make sure the default API base exists whenever this script evaluates.
   (async () => {
     try {
       const stored = await storageGet("apiBase");
@@ -388,6 +288,5 @@ if (typeof RoliToolsCore === "undefined" && typeof importScripts === "function")
     } catch (_error) {
       /* ignore */
     }
-    await ensureHeartbeatAlarm().catch(() => {});
   })();
 })();

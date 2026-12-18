@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Rollertools",
-  "version": "0.4.0",
+  "version": "0.5.1",
   "description": "Rollercoin sidebar layout, live RLT/PH & RLT/% market badges, best-miner sorting and Rollergods account linking.",
   "minimum_chrome_version": "121",
   "browser_specific_settings": {
     "gecko": {
-      "id": "rolitools@rollergods.local",
+      "id": "rollertools@rollergods.local",
       "strict_min_version": "121.0",
       "data_collection_permissions": {
         "required": [
@@ -23,9 +23,17 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
+  "action": {
+    "default_title": "Open Rollertools",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
   "permissions": [
-    "storage",
-    "alarms"
+    "storage"
   ],
   "host_permissions": [
     "https://rollercoin.com/*",
@@ -59,12 +67,12 @@
         "lib/market.js",
         "lib/api.js",
         "marketplace.js",
-        "page/rolitools.js",
+        "page/rollertools.js",
         "content.js"
       ],
       "css": [
         "content.css",
-        "page/rolitools.css"
+        "page/rollertools.css"
       ],
       "run_at": "document_start"
     }
@@ -72,7 +80,7 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "page/rolitools.html",
+        "page/rollertools.html",
         "icons/menu-icon.svg"
       ],
       "matches": [

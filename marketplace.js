@@ -18,17 +18,17 @@
 (function () {
   "use strict";
 
-  const core = globalThis.RoliToolsCore;
-  const catalog = globalThis.RoliToolsCatalog;
-  const market = globalThis.RoliToolsMarket;
-  const api = globalThis.RoliToolsApi;
+  const core = globalThis.RollertoolsCore;
+  const catalog = globalThis.RollertoolsCatalog;
+  const market = globalThis.RollertoolsMarket;
+  const api = globalThis.RollertoolsApi;
 
   const MARKET_CARD_SELECTOR = "a.marketplace-buy-item-card, .marketplace-buy-item-card";
   const WRAP_ID = "rt-server-sort-wrap";
   const GRID_ID = "rt-best-grid";
   const PAGE_SIZE = 24;
   const REFRESH_DEBOUNCE_MS = 140;
-  const OWN_UI_SELECTOR = "#rolitools-page, #rt-best-grid, #rt-server-sort-wrap";
+  const OWN_UI_SELECTOR = "#rollertools-page, #rt-best-grid, #rt-server-sort-wrap";
   const DEFAULT_MARKET_SETTINGS = Object.freeze({
     livePriceUpdates: true,
     ratioBadges: true,
@@ -77,10 +77,10 @@
 
   /* ------------------------------ Helpers ------------------------------- */
 
-  function isRoliToolsActive() {
+  function isRollertoolsActive() {
     return (
-      location.hash.toLowerCase() === "#rolitools" ||
-      Boolean(document.querySelector(".content[data-rolitools-active]"))
+      location.hash.toLowerCase() === "#rollertools" ||
+      Boolean(document.querySelector(".content[data-rollertools-active]"))
     );
   }
 
@@ -538,7 +538,7 @@
     let node = img.parentElement;
     let best = node;
     for (let depth = 0; node && depth < 7; depth++) {
-      if (node === root || node === document.body || node.matches(".content, main, #rolitools-page")) break;
+      if (node === root || node === document.body || node.matches(".content, main, #rollertools-page")) break;
       const images = node.querySelectorAll("img").length;
       const children = node.children.length;
       if (images > 2 || children > 16) break;
@@ -767,7 +767,7 @@
 
   function ensureNativeSortOptions() {
     if (!started) return;
-    if (!marketSettings.serverSort || !isMarketplaceListPath() || isRoliToolsActive()) {
+    if (!marketSettings.serverSort || !isMarketplaceListPath() || isRollertoolsActive()) {
       removeInjectedSortOptions();
       return;
     }
@@ -959,7 +959,7 @@
     while (
       host.parentElement &&
       guard++ < 5 &&
-      !host.matches(".content, main, body, #rolitools-page") &&
+      !host.matches(".content, main, body, #rollertools-page") &&
       cards.filter((c) => host.contains(c)).length < Math.max(1, Math.floor(cards.length * 0.8))
     ) {
       host = host.parentElement;
@@ -1178,7 +1178,7 @@
   }
 
   function updateSortUi(cards) {
-    if (!isMarketplacePath() || isRoliToolsActive()) {
+    if (!isMarketplacePath() || isRollertoolsActive()) {
       if (sortState.active) deactivateServerSort();
       if (wrapEl) removeWrap();
       return;
@@ -1214,12 +1214,12 @@
     for (const card of cards) {
       if (card.closest(OWN_UI_SELECTOR)) continue;
       const grid = card.closest(".marketplace-buy-items-list");
-      if (grid && !grid.closest(OWN_UI_SELECTOR) && !grid.closest("#rolitools-page")) {
+      if (grid && !grid.closest(OWN_UI_SELECTOR) && !grid.closest("#rollertools-page")) {
         counts.set(grid, (counts.get(grid) || 0) + 1);
         continue;
       }
       const parent = card.parentElement;
-      if (parent && !parent.matches("body, .content, main, #rolitools-page")) {
+      if (parent && !parent.matches("body, .content, main, #rollertools-page")) {
         counts.set(parent, (counts.get(parent) || 0) + 1);
       }
     }
@@ -1233,7 +1233,7 @@
     }
     if (best) return best;
     const list = document.querySelector(".marketplace-buy-items-list");
-    if (list && !list.closest(OWN_UI_SELECTOR) && !list.closest("#rolitools-page")) return list;
+    if (list && !list.closest(OWN_UI_SELECTOR) && !list.closest("#rollertools-page")) return list;
     return null;
   }
 
@@ -1309,7 +1309,7 @@
   function processLiveItemBatch(changes) {
     if (!Array.isArray(changes) || changes.length === 0) return;
     if (!marketSettings.liveItemUpdates) return;
-    if (sortState.active || isRoliToolsActive() || !isMarketplaceListPath()) return;
+    if (sortState.active || isRollertoolsActive() || !isMarketplaceListPath()) return;
 
     const cards = queryMarketCards();
     const host = findNativeCardContainer(cards);
@@ -1317,7 +1317,7 @@
 
     for (const change of changes) {
       if (!marketSettings.liveItemUpdates) break;
-      if (sortState.active || isRoliToolsActive() || !isMarketplaceListPath()) break;
+      if (sortState.active || isRollertoolsActive() || !isMarketplaceListPath()) break;
       if (!host.isConnected) break;
 
       const { itemType, itemId } = change;
@@ -1494,7 +1494,7 @@
 
   function refresh() {
     if (!document.body) return;
-    if (isRoliToolsActive()) {
+    if (isRollertoolsActive()) {
       if (sortState.active) deactivateServerSort();
       else if (wrapEl) removeWrap();
       removeInjectedSortOptions();
@@ -1565,7 +1565,7 @@
     scheduleMenuInject(20);
   }
 
-  globalThis.RoliToolsMarketplace = {
+  globalThis.RollertoolsMarketplace = {
     start,
     refresh,
     onRouteChange,

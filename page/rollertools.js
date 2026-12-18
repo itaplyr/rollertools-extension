@@ -1,19 +1,18 @@
 /*
  * Rollertools page controller (runs in the content-script context on
- * rollercoin.com/game#rolitools). Builds the feature hub inside the mounted
- * #rolitools-page fragment: account linking + RollerCoin verification +
- * heartbeat status, sidebar customization and settings (including marketplace
- * feature toggles).
+ * rollercoin.com/game#rollertools). Builds the feature hub inside the mounted
+ * #rollertools-page fragment: account linking + RollerCoin verification,
+ * sidebar customization and settings (including marketplace feature toggles).
  */
 (function () {
   "use strict";
 
-  const core = globalThis.RoliToolsCore;
+  const core = globalThis.RollertoolsCore;
   if (!core) return;
-  const api = globalThis.RoliToolsApi;
-  const catalog = globalThis.RoliToolsCatalog;
-  const market = globalThis.RoliToolsMarket;
-  const session = globalThis.RoliToolsSession;
+  const api = globalThis.RollertoolsApi;
+  const catalog = globalThis.RollertoolsCatalog;
+  const market = globalThis.RollertoolsMarket;
+  const session = globalThis.RollertoolsSession;
   // content.js is listed after this file in the manifest, so resolve the
   // bridge lazily when the page is mounted.
   let contentApi = null;
@@ -45,7 +44,6 @@
     linkToken: "",
     linkProfile: {},
     linkStatus: {},
-    heartbeat: null,
     pendingRestore: null,
     lastRestore: null,
     verifying: false,
@@ -164,6 +162,48 @@
 
   /* --------------------------- Account: helpers ------------------------- */
 
+  function discordProfileFromPayload(data) {
+    if (!data || typeof data !== "object") return {};
+    const nested = [data.discord, data.user, data.profile].filter((value) => value && typeof value === "object");
+    const sources = [...nested, data];
+    const pick = (...keys) => {
+      for (const src of sources) {
+        for (const key of keys) {
+          const value = src[key];
+          if (value !== undefined && value !== null && value !== "") return value;
+        }
+      }
+      return null;
+    };
+    const fields = {};
+    const id = pick("discordUserId", "discord_user_id", "discordId", "discord_id");
+    if (id !== null) fields.discordUserId = String(id);
+    else if (data.discord && data.discord.id !== undefined && data.discord.id !== null) fields.discordUserId = String(data.discord.id);
+
+    const username = pick("discordUsername", "discord_username", "discordName", "discord_name");
+    if (typeof username === "string" && username) fields.discordUsername = username;
+    else if (data.discord && typeof data.discord.username === "string" && data.discord.username) fields.discordUsername = data.discord.username;
+
+    const avatarUrl = pick("discordAvatarUrl", "discord_avatar_url", "discordPfpUrl", "discord_pfp_url");
+    if (typeof avatarUrl === "string" && avatarUrl) fields.discordAvatarUrl = avatarUrl;
+    else if (data.discord && typeof data.discord.avatar === "string" && safeHttpUrl(data.discord.avatar)) fields.discordAvatarUrl = data.discord.avatar;
+
+    const avatarHash = pick("discordAvatarHash", "discord_avatar_hash");
+    if (typeof avatarHash === "string" && avatarHash) fields.discordAvatarHash = avatarHash;
+    else {
+      const rawAvatar = pick("discordAvatar", "discord_avatar", "discordPfp", "discord_pfp") ||
+        (data.discord && typeof data.discord.avatar === "string" ? data.discord.avatar : null);
+      if (typeof rawAvatar === "string" && rawAvatar) {
+        if (safeHttpUrl(rawAvatar)) {
+          if (!fields.discordAvatarUrl) fields.discordAvatarUrl = rawAvatar;
+        } else if (/^[A-Za-z0-9_]+$/.test(rawAvatar)) {
+          if (!fields.discordAvatarHash) fields.discordAvatarHash = rawAvatar;
+        }
+      }
+    }
+    return fields;
+  }
+
   function normalizeMe(data) {
     const outer = data && typeof data === "object" ? data : {};
     const inner =
@@ -196,6 +236,8 @@
     const rawProfile = {
       discordUserId: get("discordUserId", "discord_user_id", "discordId", "discord_id"),
       discordUsername: get("discordUsername", "discord_username", "discordName", "discord_name"),
+      discordAvatarUrl: get("discordAvatarUrl", "discord_avatar_url", "discordPfpUrl", "discord_pfp_url"),
+      discordAvatarHash: get("discordAvatarHash", "discord_avatar_hash"),
       rollercoinUserId: get("rollercoinUserId", "rollercoin_user_id", "rollercoinId", "rollercoin_id"),
       profileCode: get("profileCode", "profile_code"),
       displayName: get("displayName", "display_name", "fullName", "full_name", "rollercoinName", "rollercoin_name"),
@@ -204,6 +246,14 @@
       leagueTitle,
       leagueImageUrl: get("leagueImageUrl", "league_image_url"),
     };
+    const discordAvatar = get("discordAvatar", "discord_avatar", "discordPfp", "discord_pfp");
+    if (typeof discordAvatar === "string" && discordAvatar) {
+      if (safeHttpUrl(discordAvatar)) {
+        if (!rawProfile.discordAvatarUrl) rawProfile.discordAvatarUrl = discordAvatar;
+      } else if (/^[A-Za-z0-9_]+$/.test(discordAvatar)) {
+        if (!rawProfile.discordAvatarHash) rawProfile.discordAvatarHash = discordAvatar;
+      }
+    }
     const profile = {};
     for (const [key, value] of Object.entries(rawProfile)) {
       if (value !== null && value !== undefined && value !== "") profile[key] = String(value);
@@ -236,6 +286,57 @@
     pageState.linkProfile = next;
   }
 
+  let failedDiscordAvatarUrl = "";
+
+  function discordAvatarUrl(profile) {
+    if (!profile) return null;
+    const direct = safeHttpUrl(profile.discordAvatarUrl);
+    if (direct) return direct;
+    const userId = typeof profile.discordUserId === "string" ? profile.discordUserId.trim() : "";
+    if (!/^\d+$/.test(userId)) return null;
+    const hash = typeof profile.discordAvatarHash === "string" ? profile.discordAvatarHash.trim() : "";
+    if (/^[A-Za-z0-9_]+$/.test(hash)) {
+      const ext = hash.startsWith("a_") ? "gif" : "webp";
+      return `https://cdn.discordapp.com/avatars/${userId}/${hash}.${ext}?size=128`;
+    }
+    // Discord's default avatar for migrated usernames: (user_id >> 22) % 6.
+    let index = 0;
+    try {
+      index = Number((BigInt(userId) >> 22n) % 6n);
+    } catch (_error) {
+      index = 0;
+    }
+    return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
+  }
+
+  function renderDiscordAvatar(profile) {
+    const avatar = $("rt-discord-avatar");
+    if (!avatar) return;
+    const initial = (profile.discordUsername || "D").trim().charAt(0).toUpperCase() || "D";
+    const url = discordAvatarUrl(profile);
+    if (!url || url === failedDiscordAvatarUrl) {
+      delete avatar.dataset.rtAvatarUrl;
+      avatar.textContent = initial;
+      return;
+    }
+    if (avatar.dataset.rtAvatarUrl === url && avatar.firstElementChild) return;
+    avatar.dataset.rtAvatarUrl = url;
+    avatar.textContent = "";
+    const img = h("img", { src: url, alt: "", referrerpolicy: "no-referrer" });
+    img.addEventListener(
+      "error",
+      () => {
+        failedDiscordAvatarUrl = url;
+        if (avatar.dataset.rtAvatarUrl === url) {
+          delete avatar.dataset.rtAvatarUrl;
+          avatar.textContent = initial;
+        }
+      },
+      { once: true }
+    );
+    avatar.appendChild(img);
+  }
+
   async function persistLinkState() {
     try {
       await api.storageSet({ linkProfile: pageState.linkProfile, linkStatus: pageState.linkStatus });
@@ -255,8 +356,7 @@
         pageState.linkToken = "";
         pageState.linkProfile = {};
         pageState.linkStatus = {};
-        pageState.heartbeat = null;
-        await api.storageRemove(["linkToken", "linkProfile", "linkStatus", "heartbeat"]).catch(() => {});
+        await api.storageRemove(["linkToken", "linkProfile", "linkStatus"]).catch(() => {});
         setOauthStatus("Your previous link is no longer valid. Connect Discord again.", "info");
         renderAccount();
         return;
@@ -300,8 +400,7 @@
     const profile = pageState.linkProfile || {};
     const username = profile.discordUsername || (profile.discordUserId ? `Discord user ${profile.discordUserId}` : "Discord linked");
     setText($("rt-discord-name"), username);
-    const discordInitial = $("rt-discord-avatar");
-    if (discordInitial) setText(discordInitial, (profile.discordUsername || "D").trim().charAt(0).toUpperCase() || "D");
+    renderDiscordAvatar(profile);
     const metaParts = [];
     if (profile.discordUserId) metaParts.push(`Discord ID ${profile.discordUserId}`);
     if (pageState.linkStatus && pageState.linkStatus.linkedAt) metaParts.push(`linked ${timeAgo(pageState.linkStatus.linkedAt)}`);
@@ -368,7 +467,6 @@
     }
 
     renderVerifyBusy();
-    renderHeartbeat();
   }
 
   function renderOauthButton(busy) {
@@ -383,28 +481,6 @@
     if (!btn) return;
     btn.disabled = pageState.verifying;
     btn.textContent = pageState.verifying ? "Connecting…" : "Connect RollerCoin account";
-  }
-
-  function renderHeartbeat() {
-    const dot = $("rt-heartbeat-dot");
-    const text = $("rt-heartbeat-text");
-    if (!dot || !text) return;
-    const hb = pageState.heartbeat;
-    if (!hb || !hb.lastSentAt) {
-      dot.className = "rt-dot";
-      setText(text, "Heartbeat: not sent yet");
-      return;
-    }
-    if (hb.ok) {
-      dot.className = "rt-dot is-ok";
-      setText(text, `Heartbeat: ${timeAgo(hb.lastSentAt)} · online`);
-    } else if (hb.skipped) {
-      dot.className = "rt-dot";
-      setText(text, "Heartbeat: waiting for a linked account");
-    } else {
-      dot.className = "rt-dot is-error";
-      setText(text, `Heartbeat failed (${timeAgo(hb.lastSentAt)}): ${hb.error || "unknown error"}`);
-    }
   }
 
   function setOauthStatus(text, kind) {
@@ -488,10 +564,7 @@
   async function completeDiscordLink(data) {
     // Never log or render `data.token`.
     pageState.linkToken = data.token;
-    mergeProfileFields({
-      discordUserId: data.discordUserId !== undefined && data.discordUserId !== null ? String(data.discordUserId) : null,
-      discordUsername: typeof data.discordUsername === "string" ? data.discordUsername : null,
-    });
+    mergeProfileFields(discordProfileFromPayload(data));
     pageState.linkStatus = { ...(pageState.linkStatus || {}), discordConnected: true, linkedAt: Date.now() };
     try {
       await api.storageSet({
@@ -507,7 +580,6 @@
     renderOauthButton(false);
     setOauthStatus("Discord connected. Fetching your Rollergods status…", "info");
     renderAccount();
-    api.heartbeatNow();
     await fetchMe();
     if (unmounted) return;
     setOauthStatus("Discord connected. Verify your RollerCoin account below to finish linking.", "ok");
@@ -636,7 +708,6 @@
     setVerifyStatus(`Verified! Your original RollerCoin name was restored.${note}`, "ok");
     await persistLinkState();
     await fetchMe();
-    api.heartbeatNow();
   }
 
   async function restorePendingNow() {
@@ -684,9 +755,8 @@
     pageState.linkToken = "";
     pageState.linkProfile = {};
     pageState.linkStatus = {};
-    pageState.heartbeat = null;
     try {
-      await api.storageRemove(["linkToken", "linkProfile", "linkStatus", "heartbeat"]);
+      await api.storageRemove(["linkToken", "linkProfile", "linkStatus"]);
     } catch (_error) {
       /* ignore */
     }
@@ -758,7 +828,7 @@
 
     items.forEach((item, index) => {
       const li = h("li", {
-        class: `rt-sidebar-item${item.hidden ? " is-hidden" : ""}${item.isRollertools ? " is-rolitools" : ""}`,
+        class: `rt-sidebar-item${item.hidden ? " is-hidden" : ""}${item.isRollertools ? " is-rollertools" : ""}`,
         draggable: "true",
         "data-key": item.key,
       });
@@ -1069,7 +1139,6 @@
         "linkToken",
         "linkProfile",
         "linkStatus",
-        "heartbeat",
         "rtPendingRestore",
         "rtLastRestore",
       ]);
@@ -1082,7 +1151,6 @@
     pageState.linkToken = typeof stored.linkToken === "string" ? stored.linkToken : "";
     pageState.linkProfile = stored.linkProfile && typeof stored.linkProfile === "object" ? stored.linkProfile : {};
     pageState.linkStatus = stored.linkStatus && typeof stored.linkStatus === "object" ? stored.linkStatus : {};
-    pageState.heartbeat = stored.heartbeat || null;
     pageState.pendingRestore = stored.rtPendingRestore || null;
     pageState.lastRestore = stored.rtLastRestore || null;
     syncApiInput(true);
@@ -1103,10 +1171,6 @@
     }
     if (changes.linkStatus) {
       pageState.linkStatus = changes.linkStatus.newValue && typeof changes.linkStatus.newValue === "object" ? changes.linkStatus.newValue : {};
-      accountDirty = true;
-    }
-    if (changes.heartbeat) {
-      pageState.heartbeat = changes.heartbeat.newValue || null;
       accountDirty = true;
     }
     if (changes.rtPendingRestore) {
@@ -1162,7 +1226,6 @@
         refreshMe.disabled = true;
         try {
           await fetchMe();
-          api.heartbeatNow();
         } finally {
           if (!unmounted) refreshMe.disabled = false;
         }
@@ -1249,7 +1312,7 @@
   function mount(rootEl) {
     root = rootEl;
     unmounted = false;
-    contentApi = globalThis.RoliToolsContent || null;
+    contentApi = globalThis.RollertoolsContent || null;
     bindEvents();
     syncApiInput(true);
     renderAccount();
@@ -1269,12 +1332,9 @@
     }
     cleanups.push(api.onStorageChanged(handleStorageChange));
 
-    // Keep relative times ("34s ago") fresh.
+    // Keep relative times ("34s ago") on the settings tab fresh.
     ageTimer = setInterval(() => {
       if (unmounted) return;
-      if (root && root.querySelector('[data-rt-panel="account"]') && !root.querySelector('[data-rt-panel="account"]').hidden) {
-        renderHeartbeat();
-      }
       if (root && root.querySelector('[data-rt-panel="settings"]') && !root.querySelector('[data-rt-panel="settings"]').hidden) {
         renderCatalogStatus();
         renderMarketStatus();
@@ -1323,5 +1383,5 @@
     };
   }
 
-  globalThis.RoliToolsPage = { mount };
+  globalThis.RollertoolsPage = { mount };
 })();
