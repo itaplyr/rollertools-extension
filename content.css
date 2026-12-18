@@ -194,3 +194,131 @@
 .rt-best-grid .rt-best-state--error {
   color: #ffb8c1;
 }
+
+
+/* --------------------- Discord connect popup (native look) ---------------- */
+.rt-connect-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  background: rgba(15, 16, 27, 0.72);
+}
+#rt-connect-popup {
+  position: fixed;
+  inset: 0;
+  z-index: 1060;
+  display: block;
+  overflow-x: hidden;
+  overflow-y: auto;
+  outline: 0;
+  font-family: Montserrat, "Segoe UI", Roboto, Arial, sans-serif;
+}
+#rt-connect-popup .modal-dialog {
+  position: relative;
+  width: auto;
+  max-width: 440px;
+  margin: 8vh auto 1.75rem;
+  padding: 0 12px;
+}
+#rt-connect-popup .modal-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background: #2f3043;
+  color: #ffffff;
+  border: 1px solid #514e72;
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+#rt-connect-popup .modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid #514e72;
+}
+#rt-connect-popup .modal-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+}
+#rt-connect-popup .rt-connect-modal__logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  flex: 0 0 auto;
+}
+#rt-connect-popup .rt-connect-modal__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #514e72;
+  border-radius: 8px;
+  background: #26273c;
+  color: #c3b0d0;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+#rt-connect-popup .rt-connect-modal__close:hover {
+  color: #ffffff;
+  border-color: #03e1e4;
+}
+#rt-connect-popup .modal-body {
+  padding: 18px;
+}
+#rt-connect-popup .rt-connect-modal__text {
+  margin: 0 0 14px;
+  color: #c3b0d0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#rt-connect-popup .rt-connect-modal__status {
+  margin: 0 0 14px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: #26273c;
+  border: 1px solid #514e72;
+  color: #9ff2f3;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+#rt-connect-popup .rt-connect-modal__status.is-ok { color: #6ff08a; border-color: rgba(43, 214, 0, 0.5); }
+#rt-connect-popup .rt-connect-modal__status.is-error { color: #ff8a98; border-color: rgba(248, 81, 73, 0.5); }
+#rt-connect-popup .rt-connect-modal__actions {
+  display: flex;
+  justify-content: center;
+}
+#rt-connect-popup .rt-connect-modal__connect {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 210px;
+  padding: 12px 22px;
+  border: none;
+  border-radius: 10px;
+  background: #03e1e4;
+  color: #2f3043;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #0aa9ac;
+}
+#rt-connect-popup .rt-connect-modal__connect:hover:not(:disabled) { background: #39f4f6; }
+#rt-connect-popup .rt-connect-modal__connect:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 0 #0aa9ac; }
+#rt-connect-popup .rt-connect-modal__connect:disabled { opacity: 0.65; cursor: default; }
+#rt-connect-popup .rt-connect-modal__connect .shadow-3d { display: none; }

@@ -587,7 +587,16 @@
     renderAccount();
     await fetchMe();
     if (unmounted) return;
-    setOauthStatus("Discord connected. Verify your RollerCoin account below to finish linking.", "ok");
+    if (!isVerified()) {
+      setOauthStatus("Discord connected. Verifying your RollerCoin account automatically…", "info");
+      await startVerification();
+      if (unmounted) return;
+      if (isVerified()) {
+        setOauthStatus("Discord connected and RollerCoin account verified.", "ok");
+      }
+      return;
+    }
+    setOauthStatus("Discord connected.", "ok");
   }
 
   async function startVerification() {
@@ -596,58 +605,33 @@
       setVerifyStatus("Connect Discord first.", "error");
       return;
     }
-    if (!session) {
-      setVerifyStatus("RollerCoin session helper is unavailable. Reload a RollerCoin page and try again.", "error");
-      return;
-    }
-    let identity;
-    try {
-      identity = await session.fetchMyProfile();
-    } catch (error) {
-      setVerifyStatus(
-        `Could not read your RollerCoin profile automatically: ${String((error && error.message) || error)}. Make sure you are logged in to RollerCoin and reload the page.`,
-        "error"
-      );
-      return;
-    }
-    const code = identity.profileCode;
-    const userId = identity.rollercoinUserId;
-    const originalName = identity.fullName;
-    if (!code || !userId || !originalName) {
-      setVerifyStatus("Could not read your RollerCoin profile automatically. Make sure you are logged in and try again.", "error");
+    const verifier = globalThis.RollertoolsVerify;
+    if (!verifier || typeof verifier.verifyRollerCoinAccount !== "function") {
+      setVerifyStatus("Verification helper is unavailable. Reload the RollerCoin page and try again.", "error");
       return;
     }
 
     pageState.verifying = true;
     renderVerifyBusy();
-    let verifyError = null;
-    let confirmData = null;
-    let restoreResult = { ok: false, error: "not attempted" };
-
+    let result;
     try {
-      setVerifyStatus("Requesting a one-time verification code…", "info");
-      const start = await api.api("/api/extension/verify/start", {
-        method: "POST",
-        auth: true,
-        body: { rollercoinUserId: userId, profileCode: code, originalName },
+      result = await verifier.verifyRollerCoinAccount({
+        api,
+        session,
+        onStatus: (text, kind) => {
+          if (!unmounted) setVerifyStatus(text, kind);
+        },
+        onPending: (pending) => {
+          if (!unmounted) pageState.pendingRestore = pending;
+        },
       });
-      const verificationCode = start.ok && start.data ? start.data.code : null;
-      if (!verificationCode) throw new Error(start.error || "Verification could not be started");
-      const codeText = String(verificationCode);
+    } finally {
+      pageState.verifying = false;
+    }
+    if (unmounted) return;
 
-      // Save the original name locally before touching RollerCoin.
-      const pending = { originalName, at: Date.now(), attempts: 0 };
-      pageState.pendingRestore = pending;
-      await api.storageSet({ rtOriginalName: originalName, rtPendingRestore: pending });
-
-      setVerifyStatus("Temporarily changing your RollerCoin display name to the verification code…", "info");
-      const change = await session.changeFullName(codeText);
-      if (!change.ok) throw new Error(`RollerCoin name change failed: ${change.error || "unknown error"}`);
-
-      setVerifyStatus("Name changed. Confirming verification with the server…", "info");
-      const confirm = await api.api("/api/extension/verify/confirm", { method: "POST", auth: true, body: {} });
-      if (!confirm.ok || !confirm.data) throw new Error(confirm.error || "Verification confirm failed");
-      confirmData = confirm.data;
+    if (result.confirmData) {
+      const confirmData = result.confirmData;
       const norm = normalizeMe(confirmData);
       mergeProfileFields(norm.profile);
       pageState.linkStatus = {
@@ -658,56 +642,39 @@
       if (confirmData.restore === false) {
         pageState.linkStatus.serverRestoreFalse = true;
       }
-    } catch (error) {
-      verifyError = String((error && error.message) || error || "Verification failed");
-    } finally {
-      // ALWAYS restore the original name, even when start/change/confirm failed.
-      setVerifyStatus("Restoring your original RollerCoin display name…", "info");
-      try {
-        restoreResult = await session.restoreFullNameWithRetry(originalName, { attempts: 3, delays: [0, 800, 2200] });
-      } catch (error) {
-        restoreResult = { ok: false, error: String((error && error.message) || error) };
-      }
-      if (restoreResult.ok) {
-        pageState.pendingRestore = null;
-        pageState.lastRestore = { ok: true, at: Date.now(), originalName };
-        await api.storageRemove("rtPendingRestore").catch(() => {});
-        await api.storageSet({ rtLastRestore: pageState.lastRestore }).catch(() => {});
-      } else {
-        const pending = {
-          originalName,
-          at: Date.now(),
-          attempts: 1,
-          lastAttemptAt: Date.now(),
-          lastError: restoreResult.error || "restore failed",
-        };
-        pageState.pendingRestore = pending;
-        await api.storageSet({ rtPendingRestore: pending }).catch(() => {});
-      }
-      pageState.verifying = false;
     }
-
+    if (result.restoreResult && result.restoreResult.ok) {
+      pageState.pendingRestore = null;
+      pageState.lastRestore = { ok: true, at: Date.now(), originalName: result.originalName };
+    } else if (result.pendingRestore) {
+      pageState.pendingRestore = result.pendingRestore;
+    }
     renderAccount();
-    if (verifyError) {
+
+    if (result.precheckFailed) return;
+
+    if (result.verifyError) {
+      const restored = result.restoreResult && result.restoreResult.ok;
       setVerifyStatus(
-        `Verification failed: ${verifyError}. ${
-          restoreResult.ok ? "Your original RollerCoin name was restored." : "Automatic name restore failed — use “Restore name now”."
+        `Verification failed: ${result.verifyError}. ${
+          restored ? "Your original RollerCoin name was restored." : "Automatic name restore failed — use “Restore name now”."
         }`,
         "error"
       );
-      if (confirmData) await persistLinkState();
+      if (result.confirmData) await persistLinkState();
       return;
     }
-    if (!restoreResult.ok) {
+    if (!result.restoreResult || !result.restoreResult.ok) {
+      const restoreError = (result.restoreResult && result.restoreResult.error) || "unknown error";
       setVerifyStatus(
-        `Verification succeeded, but restoring your RollerCoin name failed (${restoreResult.error || "unknown error"}). Use “Restore name now” above.`,
+        `Verification succeeded, but restoring your RollerCoin name failed (${restoreError}). Use “Restore name now” above.`,
         "error"
       );
       await persistLinkState();
       return;
     }
     const note =
-      confirmData && confirmData.restore === false
+      result.confirmData && result.confirmData.restore === false
         ? " (The server reported restore:false; your name was still restored locally.)"
         : "";
     setVerifyStatus(`Verified! Your original RollerCoin name was restored.${note}`, "ok");

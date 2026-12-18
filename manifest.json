@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Rollertools",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Rollercoin sidebar layout, live RLT/PH & RLT/% market badges, best-miner sorting and Rollergods account linking.",
   "minimum_chrome_version": "121",
   "browser_specific_settings": {
@@ -66,6 +66,8 @@
         "lib/session.js",
         "lib/market.js",
         "lib/api.js",
+        "lib/verify.js",
+        "lib/connect-popup.js",
         "marketplace.js",
         "page/rollertools.js",
         "content.js"
@@ -81,7 +83,8 @@
     {
       "resources": [
         "page/rollertools.html",
-        "icons/menu-icon.svg"
+        "icons/menu-icon.svg",
+        "icons/icon-48.png"
       ],
       "matches": [
         "https://rollercoin.com/*",
