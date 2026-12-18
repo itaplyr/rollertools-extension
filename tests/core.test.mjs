@@ -117,3 +117,17 @@ test('JWT payload decode reads exp without verifying', () => {
   assert.equal(core.jwtExpiresAt(token), 2000000000);
   assert.equal(core.decodeJwtPayload('bad'), null);
 });
+
+test('formatPowerText converts RollerCoin reward power values to Ph/s or Eh/s', () => {
+  assert.equal(core.formatPowerText('10000000 Gh/s'), '10 Ph/s');
+  assert.equal(core.formatPowerText('10,000,000 Gh/s'), '10 Ph/s');
+  assert.equal(core.formatPowerText('1000000000 Gh/s'), '1 Eh/s');
+  assert.equal(core.formatPowerText('68910000000 Gh/s'), '68.91 Eh/s');
+  assert.equal(core.formatPowerText('3583125 Gh/s'), '3.583 Ph/s');
+  assert.equal(core.formatPowerText('8000 Gh/s'), '0.008 Ph/s');
+  assert.equal(core.formatPowerText('2 Eh/s'), '2 Eh/s');
+  assert.equal(core.formatPowerText('10 Ph/s'), '10 Ph/s');
+  assert.equal(core.formatPowerText('Power:'), null);
+  assert.equal(core.formatPowerText('10000000'), null);
+  assert.equal(core.formatPowerText(null), null);
+});

@@ -270,6 +270,18 @@
     return `rgb(${r}, ${g}, ${b})`;
   }
 
+  function formatRewardModalPowers() {
+    const blocks = document.querySelectorAll(".reward-modal-power");
+    for (const block of blocks) {
+      for (const p of block.querySelectorAll("p")) {
+        const current = p.textContent || "";
+        if (!/\/\s*s\b/i.test(current)) continue;
+        const formatted = core.formatPowerText(current);
+        if (formatted && formatted !== current.trim()) p.textContent = formatted;
+      }
+    }
+  }
+
   function formatRollerCoinPower(powerPh) {
     const ph = core.toFiniteNumber(powerPh);
     if (ph === null || ph < 0) return null;
@@ -1494,6 +1506,7 @@
 
   function refresh() {
     if (!document.body) return;
+    formatRewardModalPowers();
     if (isRollertoolsActive()) {
       if (sortState.active) deactivateServerSort();
       else if (wrapEl) removeWrap();
