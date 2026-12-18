@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Rollertools",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Rollercoin sidebar layout, live RLT/PH & RLT/% market badges, best-miner sorting and Rollergods account linking.",
   "minimum_chrome_version": "121",
   "browser_specific_settings": {

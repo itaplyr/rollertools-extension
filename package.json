@@ -1,6 +1,6 @@
 {
   "name": "rollertools-extension",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "description": "Rollertools browser extension for RollerCoin (Chrome + Firefox MV3, vanilla JS, no build step).",
   "type": "commonjs",

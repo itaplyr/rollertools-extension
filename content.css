@@ -205,33 +205,42 @@
 }
 #rt-connect-popup {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 1060;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
+  display: block;
+  padding: 0;
   overflow: hidden;
   overscroll-behavior: contain;
   outline: 0;
   font-family: Montserrat, "Segoe UI", Roboto, Arial, sans-serif;
 }
 #rt-connect-popup .modal-dialog {
-  position: relative;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
   display: flex;
-  width: 100%;
-  max-width: 440px;
-  max-height: 100%;
-  margin: 0;
+  width: min(440px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  min-height: 0;
+  max-height: calc(100vh - 32px);
+  margin: 0 !important;
   padding: 0;
-  pointer-events: auto;
+  transform: translate(-50%, -50%) !important;
+  pointer-events: auto !important;
 }
 #rt-connect-popup .modal-content {
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
+  min-height: 0;
   max-height: 100%;
+  pointer-events: auto !important;
   background: #2f3043;
   color: #ffffff;
   border: 1px solid #514e72;
