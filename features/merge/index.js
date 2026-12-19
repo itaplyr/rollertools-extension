@@ -101,6 +101,7 @@
         let catalogError = "";
         let searchQuery = "";
         let saveTimer = null;
+        let marketTimer = null;
         let lastSavedJson = "";
         let applying = false;
         const recipeRows = new Map();
@@ -172,7 +173,7 @@
         const recipeNote = h(
           "p",
           { class: "rt-note" },
-          "Edit per target rarity. Common is the base level and has no merge row. “Part rarity” picks which mutation_component type the merge uses and drives the live-ask helper."
+          "Edit per target rarity. Common is the base level and has no merge row. When live order books have enough listings, part costs automatically use the cheapest required quantity (e.g. 100 parts = the 100 cheapest asks); the manual part price is the fallback."
         );
         const recipeHost = h("div", { class: "rt-merge-table-wrap" });
 
@@ -472,9 +473,20 @@
         function renderLadder() {
           if (disposed) return;
           const group = selectedGroup();
+          const partCostFor = ({ partRarity, parts }) => {
+            if (!partRarity || !parts) return null;
+            const component = logic.findPartComponent(catalogItems, partRarity);
+            if (!component || !component.itemId || !market || typeof market.getBook !== "function") return null;
+            const book = market.getBook("mutation_component", component.itemId, "RLT");
+            if (!book || !Array.isArray(book.levels) || typeof logic.cheapestPartsCost !== "function") return null;
+            const cost = logic.cheapestPartsCost(book.levels, parts);
+            if (!cost || !cost.complete) return null;
+            return { costRlt: cost.costRlt, filled: cost.filled, need: cost.need, component };
+          };
           const ladder = logic.computeMergeLadder(group ? group.levels : [], {
             recipe: state.recipe,
             discountPercent: state.discountPercent,
+            partCostFor,
           });
 
           ladderHost.replaceChildren();
@@ -697,9 +709,22 @@
           const ask = getLiveAsk(component);
           refs.liveBtn.disabled = false;
           refs.liveBtn.title = `Use live ${partRarity} ask for ${component.name}`;
+          const partsQty = Number(state.recipe[rarity].parts) || 0;
+          let cheapestText = "";
+          try {
+            if (partsQty > 0 && market && typeof market.getBook === "function" && typeof logic.cheapestPartsCost === "function") {
+              const book = market.getBook("mutation_component", component.itemId, "RLT");
+              const cost = book && Array.isArray(book.levels) ? logic.cheapestPartsCost(book.levels, partsQty) : null;
+              if (cost && cost.complete) cheapestText = ` · ${partsQty} cheapest: ${logic.formatRlt(cost.costRlt)}`;
+              else if (cost && cost.filled > 0) cheapestText = ` · only ${cost.filled}/${partsQty} listed`;
+              else cheapestText = ` · no listings yet`;
+            }
+          } catch (_error) {
+            cheapestText = "";
+          }
           refs.liveHint.textContent = ask
-            ? `${component.name}: ${logic.formatRlt(ask.priceRlt)} ask${ask.updatedAt ? ` (${ui.timeAgo(ask.updatedAt)})` : ""}`
-            : `${component.name}: no live ask yet`;
+            ? `${component.name}: ${logic.formatRlt(ask.priceRlt)} ask${cheapestText}`
+            : `${component.name}: no live ask yet${cheapestText}`;
         }
 
         function updateLiveHints() {
@@ -833,7 +858,13 @@
         }
 
         function handleMarketChange() {
-          updateLiveHints();
+          if (marketTimer) return;
+          marketTimer = setTimeout(() => {
+            marketTimer = null;
+            if (disposed) return;
+            updateLiveHints();
+            renderLadder();
+          }, 350);
         }
 
         function handleStorageChange(changes) {
@@ -855,6 +886,10 @@
           if (saveTimer) {
             clearTimeout(saveTimer);
             saveTimer = null;
+          }
+          if (marketTimer) {
+            clearTimeout(marketTimer);
+            marketTimer = null;
           }
           recipeRows.clear();
         }

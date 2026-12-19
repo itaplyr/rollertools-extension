@@ -250,3 +250,32 @@ test("formatting helpers handle nulls and values", () => {
   assert.equal(merge.formatPercent(4.5), "4.5%");
   assert.equal(merge.formatPercent(null), "—");
 });
+
+test('cheapestPartsCost sums the cheapest listing quantities across levels', () => {
+  const logic = merge;
+  const levels = [
+    { price: 3_000_000, qty: 5 },
+    { price: 1_000_000, qty: 2 },
+    { price: 2_000_000, qty: 10 },
+    { price: 500_000, qty: 0 },
+  ];
+  const cost = logic.cheapestPartsCost(levels, 4);
+  assert.equal(cost.complete, true);
+  assert.equal(cost.need, 4);
+  assert.equal(cost.filled, 4);
+  assert.equal(cost.missing, 0);
+  assert.equal(cost.costRlt, 2 * 1 + 2 * 2); // 2 @ 1 RLT + 2 @ 2 RLT = 6 RLT
+  assert.equal(cost.usedLevels, 2);
+  const partial = logic.cheapestPartsCost(levels, 18);
+  assert.equal(partial.complete, false);
+  assert.equal(partial.filled, 17);
+  assert.equal(partial.missing, 1);
+  assert.equal(partial.costRlt, 2 * 1 + 10 * 2 + 5 * 3);
+  const short = logic.cheapestPartsCost([{ price: 1_000_000, qty: 3 }], 5);
+  assert.equal(short.complete, false);
+  assert.equal(short.filled, 3);
+  assert.equal(short.missing, 2);
+  assert.equal(short.costRlt, 3);
+  assert.equal(logic.cheapestPartsCost([], 5).ok, false);
+  assert.equal(logic.cheapestPartsCost(levels, 0).ok, false);
+});

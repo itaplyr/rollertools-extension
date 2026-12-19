@@ -13,6 +13,7 @@
   const ui = globalThis.RollertoolsUI;
   const api = globalThis.RollertoolsApi;
   const catalog = globalThis.RollertoolsCatalog || null;
+  const market = globalThis.RollertoolsMarket || null;
   const logic = globalThis.RollertoolsFeatureLogic && globalThis.RollertoolsFeatureLogic.merge;
   function getPageLogic() {
     return (globalThis.RollertoolsFeatureLogic && globalThis.RollertoolsFeatureLogic.pageButtons) || null;
@@ -157,7 +158,7 @@
 
   function resolveFromElement(el) {
     if (!el || el.nodeType !== 1) return null;
-    if (el.closest && el.closest(".rt-feature-popup-overlay, .rt-merge-tip")) return null;
+    if (el.closest && el.closest(".rt-inline-inventory-stats, .rt-merge-tip")) return null;
     if (el.closest && el.closest("#rollertools-page")) return null;
 
     if (el.tagName === "IMG") {
@@ -191,7 +192,7 @@
     // unrelated images in huge page sections.
     let cur = el;
     for (let depth = 0; cur && cur !== document.body && depth < 5; depth += 1, cur = cur.parentElement) {
-      if (cur.closest && cur.closest("#rollertools-page, .rt-feature-popup-overlay")) return null;
+      if (cur.closest && cur.closest("#rollertools-page, .rt-inline-inventory-stats")) return null;
       if (cur.tagName === "A" && cur.getAttribute("href")) {
         const linked = parseMinerHref(cur.getAttribute("href"));
         if (linked) return linked;
@@ -359,10 +360,33 @@
     return box;
   }
 
+  function livePartCostResolver() {
+    let partItems = [];
+    try {
+      partItems = catalog.listItems ? catalog.listItems("mutation_component") : [];
+    } catch (_error) {
+      partItems = [];
+    }
+    if (!market || typeof market.getBook !== "function" || typeof logic.cheapestPartsCost !== "function") {
+      return null;
+    }
+    return ({ partRarity, parts }) => {
+      if (!partRarity || !parts) return null;
+      const component = logic.findPartComponent(partItems, partRarity);
+      if (!component || !component.itemId) return null;
+      const book = market.getBook("mutation_component", component.itemId, "RLT");
+      if (!book || !Array.isArray(book.levels)) return null;
+      const cost = logic.cheapestPartsCost(book.levels, parts);
+      if (!cost || !cost.complete) return null;
+      return { costRlt: cost.costRlt, filled: cost.filled, need: cost.need, component };
+    };
+  }
+
   function buildTooltip(item, group) {
     const ladder = logic.computeMergeLadder(group.levels, {
       recipe: mergeState.recipe,
       discountPercent: mergeState.discountPercent,
+      partCostFor: livePartCostResolver(),
     });
     if (!ladder || !ladder.rows || !ladder.rows.length) return null;
 

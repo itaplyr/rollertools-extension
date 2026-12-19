@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Rollertools",
-  "version": "0.8.2",
-  "description": "RollerCoin sidebar layout, live market ratios, marketplace tools, calculators, page popups and Rollergods account linking.",
+  "version": "0.9.0",
+  "description": "RollerCoin sidebar layout, live market ratios, marketplace tools, calculators, inline page panels and Rollergods account linking.",
   "minimum_chrome_version": "121",
   "browser_specific_settings": {
     "gecko": {
@@ -82,6 +82,7 @@
         "features/league/logic.js",
         "features/league/index.js",
         "features/inventory/logic.js",
+        "features/inventory/scan.js",
         "features/inventory/index.js",
         "features/room/logic.js",
         "features/room/index.js",

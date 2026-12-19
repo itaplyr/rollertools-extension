@@ -1,10 +1,11 @@
 /*
- * Rollertools feature: room tab (Manual room / rack planner).
- * Registers a hub tab through RollertoolsTabs.registerTab.
+ * Rollertools feature: room — interactive room planner tab + popup.
  *
- * Uses the cached catalog (via IndexedDB cache or the existing catalog
- * endpoint through ctx.api) and keeps the plan in storage.local key
- * `roomPlanner`. All UI is scoped under #rollertools-page via style.css.
+ * A visual, clickable room (like the in-game room editor): rack tiles in a
+ * room grid, click a rack to edit it, click "+ Add miner" or an inventory
+ * miner card to place miners, drag inventory cards onto racks, remove miners,
+ * adjust rack preset/bonus/capacity, and watch power/bonus stats update live.
+ * Plan persists in storage.local["roomPlanner"]; pure logic lives in logic.js.
  */
 (function () {
   "use strict";
@@ -12,70 +13,26 @@
   if (!registry || typeof registry.registerTab !== "function") return;
   const ui = globalThis.RollertoolsUI;
   const logic = globalThis.RollertoolsFeatureLogic && globalThis.RollertoolsFeatureLogic.room;
-  if (!logic) return;
+  if (!ui || !logic) return;
 
   const STORAGE_KEY = "roomPlanner";
-  const CATALOG_DB = "rollertools";
-  const CATALOG_STORE = "catalog";
-  const CATALOG_KEY = "current";
+  const INVENTORY_PAGE_LIMIT = 60;
 
-  function readCachedCatalogItems() {
-    return new Promise((resolve) => {
-      if (typeof indexedDB === "undefined") {
-        resolve(null);
-        return;
-      }
-      let request;
-      try {
-        request = indexedDB.open(CATALOG_DB, 1);
-      } catch (_error) {
-        resolve(null);
-        return;
-      }
-      request.onupgradeneeded = () => {
-        try {
-          const db = request.result;
-          if (db && db.objectStoreNames && !db.objectStoreNames.contains(CATALOG_STORE)) {
-            db.createObjectStore(CATALOG_STORE);
-          }
-        } catch (_error) {
-          /* ignore */
-        }
-      };
-      request.onerror = () => resolve(null);
-      request.onblocked = () => resolve(null);
-      request.onsuccess = () => {
-        const db = request.result;
-        let settled = false;
-        const done = (value) => {
-          if (settled) return;
-          settled = true;
-          try {
-            db.close();
-          } catch (_error) {
-            /* ignore */
-          }
-          resolve(value);
-        };
-        try {
-          if (!db.objectStoreNames || !db.objectStoreNames.contains(CATALOG_STORE)) {
-            done(null);
-            return;
-          }
-          const tx = db.transaction(CATALOG_STORE, "readonly");
-          const getReq = tx.objectStore(CATALOG_STORE).get(CATALOG_KEY);
-          getReq.onsuccess = () => {
-            const value = getReq.result;
-            done(value && Array.isArray(value.items) ? value.items : null);
-          };
-          getReq.onerror = () => done(null);
-          tx.onerror = () => done(null);
-          tx.onabort = () => done(null);
-        } catch (_error) {
-          done(null);
-        }
-      };
-    });
+  async function fetchCatalogViaApi(api) {
+    if (!api || typeof api.api !== "function") return [];
+    try {
+      const res = await api.api("/api/v1/catalog", { timeoutMs: 30000 });
+      if (!res || !res.ok || !res.data) return [];
+      const root =
+        res.data.catalog && typeof res.data.catalog === "object" && !Array.isArray(res.data.catalog)
+          ? res.data.catalog
+          : res.data;
+      if (Array.isArray(root.items)) return root.items;
+      if (Array.isArray(res.data.items)) return res.data.items;
+    } catch (_error) {
+      /* ignore */
+    }
+    return [];
   }
 
   registry.registerTab({
@@ -84,31 +41,33 @@
     order: 60,
     create(panel, ctx) {
       const h = ctx.h || ui.h;
-      const core = ctx.core || {};
-      const storage = ctx.api || {};
+      const core = ctx.core || globalThis.RollertoolsCore || {};
+      const storage = ctx.api || globalThis.RollertoolsApi || {};
 
       let plan = logic.defaultPlan();
       let lastSavedJson = logic.serializePlan(plan);
       let unmounted = false;
-
       let catalogMiners = [];
+      let inventoryQuery = "";
       let catalogLoading = false;
-      let catalogError = "";
-      let catalogSeq = 0;
+      let catalogLoaded = false;
+      let saveTimer = null;
+      let statusTimer = null;
+      let catalogUnsub = null;
+      let statusInfo = { text: "", kind: "" };
 
-      let searchQuery = "";
-      let importText = "";
+      let statsEl = null;
+      let racksEl = null;
+      let editorEl = null;
+      let inventoryEl = null;
+      let searchInput = null;
+      let statusEl = null;
+      let catalogCountEl = null;
+      let budgetInput = null;
 
-      let statsStatus = { text: "", kind: "" };
-      let layoutStatus = { text: "", kind: "" };
-      let minerStatus = { text: "", kind: "" };
-      let dataStatus = { text: "", kind: "" };
-      let catalogNoteEl = null;
-      let resultsEl = null;
+      /* ------------------------------ format ----------------------------- */
 
-      /* ---------------------------- formatting --------------------------- */
-
-      function formatPh(value) {
+      function formatPowerPh(value) {
         const n = Number(value);
         if (!Number.isFinite(n) || n < 0) return "—";
         if (typeof core.formatPowerPh === "function") return core.formatPowerPh(n);
@@ -131,973 +90,666 @@
 
       function formatRltPerPh(value) {
         const n = Number(value);
-        if (!Number.isFinite(n) || value === null) return "—";
+        if (!Number.isFinite(n)) return "—";
         if (typeof core.formatRatio === "function") return core.formatRatio(n, "ph");
         return `${Number(n.toPrecision(5))} RLT/PH`;
       }
 
-      function itemPowerPh(item) {
-        const ph = Number(item && item.powerPh);
-        if (Number.isFinite(ph) && item.powerPh !== null && item.powerPh !== "") return ph;
-        const power = Number(item && item.power);
-        if (Number.isFinite(power)) return power / 1000000;
-        return 0;
+      function imageBasename(url) {
+        if (!url) return "";
+        if (core && typeof core.imageBasename === "function") return core.imageBasename(url);
+        return String(url).split("?")[0].split("/").pop() || "";
       }
 
-      function setObj(target, text, kind) {
-        target.text = text || "";
-        target.kind = kind || "";
-        return target;
+      function setStatusMessage(text, kind = "") {
+        statusInfo = { text: text || "", kind: kind || "" };
+        if (!statusEl) return;
+        statusEl.textContent = statusInfo.text;
+        statusEl.className = `rt-inline-status${statusInfo.kind ? ` is-${statusInfo.kind}` : ""}`;
+        if (statusTimer) {
+          clearTimeout(statusTimer);
+          statusTimer = null;
+        }
+        if (statusInfo.text && statusInfo.kind !== "error") {
+          statusTimer = setTimeout(() => {
+            statusTimer = null;
+            if (!unmounted && statusEl && statusEl.textContent === statusInfo.text) {
+              statusInfo = { text: "", kind: "" };
+              statusEl.textContent = "";
+              statusEl.className = "rt-inline-status";
+            }
+          }, 4500);
+        }
       }
 
-      function statusClass(state) {
-        return `rt-inline-status${state && state.kind ? ` is-${state.kind}` : ""}`;
+      /* ------------------------------ storage ---------------------------- */
+
+      function saveSoon(delay = 220) {
+        if (unmounted) return;
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          saveTimer = null;
+          saveNow();
+        }, delay);
       }
 
-      function buildStatus(state) {
-        return h("p", { class: statusClass(state), "aria-live": "polite", text: state ? state.text : "" });
-      }
-
-      function rackNameById(planRef, rackId) {
-        const rack = logic.findRack(planRef, rackId);
-        return rack ? rack.name : "rack";
-      }
-
-      /* ----------------------------- storage ----------------------------- */
-
-      function persistPlan() {
+      function saveNow() {
         if (unmounted) return;
         plan = logic.normalizePlan(plan);
         lastSavedJson = logic.serializePlan(plan);
         if (typeof storage.storageSet !== "function") return;
-        let payload;
         try {
-          payload = JSON.parse(JSON.stringify(plan));
-        } catch (_error) {
-          payload = plan;
+          Promise.resolve(
+            storage.storageSet({
+              [STORAGE_KEY]: JSON.parse(JSON.stringify(plan)),
+            })
+          ).catch((error) => {
+            if (!unmounted) setStatusMessage(`Could not save room plan: ${(error && error.message) || error}`, "error");
+          });
+        } catch (error) {
+          setStatusMessage(`Could not save room plan: ${(error && error.message) || error}`, "error");
         }
-        Promise.resolve(storage.storageSet({ [STORAGE_KEY]: payload })).catch((error) => {
+      }
+
+      async function loadStoredPlan() {
+        if (typeof storage.storageGet !== "function") return;
+        try {
+          const stored = await storage.storageGet(STORAGE_KEY);
           if (unmounted) return;
-          setObj(dataStatus, `Storage save failed: ${(error && error.message) || error}`, "error");
-          render();
-        });
+          const raw = stored && stored[STORAGE_KEY];
+          if (raw !== null && raw !== undefined) {
+            const incoming = logic.normalizePlan(raw);
+            const json = logic.serializePlan(incoming);
+            if (json !== lastSavedJson) {
+              plan = incoming;
+              lastSavedJson = json;
+              renderAll();
+            }
+          }
+        } catch (_error) {
+          /* keep in-memory default */
+        }
       }
 
       function handleStorageChange(changes) {
         if (unmounted || !changes || !Object.prototype.hasOwnProperty.call(changes, STORAGE_KEY)) return;
-        const change = changes[STORAGE_KEY] || {};
-        const incoming = change.newValue === undefined ? logic.defaultPlan() : logic.normalizePlan(change.newValue);
-        const incomingJson = logic.serializePlan(incoming);
-        if (incomingJson === lastSavedJson) return;
+        const raw = changes[STORAGE_KEY] ? changes[STORAGE_KEY].newValue : null;
+        const incoming = logic.normalizePlan(raw);
+        const json = logic.serializePlan(incoming);
+        if (json === lastSavedJson) return;
         plan = incoming;
-        lastSavedJson = incomingJson;
-        render();
+        lastSavedJson = json;
+        renderAll();
       }
 
-      async function loadStoredPlan() {
-        if (typeof storage.storageGet !== "function") {
-          render();
+      /* ------------------------------ catalog ---------------------------- */
+
+      async function loadCatalogMiners({ force = false } = {}) {
+        if (!force && catalogMiners.length) {
+          renderInventoryList();
+          updateCatalogCount();
           return;
         }
-        let raw = null;
+        catalogLoading = true;
+        updateCatalogCount();
+        let items = [];
+        const cat = ctx.catalog || globalThis.RollertoolsCatalog;
         try {
-          const stored = await storage.storageGet(STORAGE_KEY);
-          raw = stored ? stored[STORAGE_KEY] : null;
+          if (cat && typeof cat.listItems === "function") {
+            items = cat.listItems("miner") || [];
+          }
         } catch (_error) {
-          raw = null;
+          items = [];
+        }
+        if (!items.length && cat && typeof cat.load === "function") {
+          try {
+            await cat.load();
+          } catch (_error) {
+            /* ignore */
+          }
+          try {
+            if (typeof cat.listItems === "function") items = cat.listItems("miner") || [];
+          } catch (_error) {
+            items = [];
+          }
+        }
+        if (!items.length) {
+          const fetched = await fetchCatalogViaApi(storage);
+          if (Array.isArray(fetched) && fetched.length) {
+            items = fetched.filter((item) => item && item.itemType === "miner");
+          }
         }
         if (unmounted) return;
-        if (raw !== null && raw !== undefined) {
-          plan = logic.normalizePlan(raw);
-        }
-        lastSavedJson = logic.serializePlan(plan);
-        render();
-      }
-
-      /* ----------------------------- catalog ----------------------------- */
-
-      function catalogState() {
-        try {
-          if (ctx.catalog && typeof ctx.catalog.getState === "function") return ctx.catalog.getState() || {};
-        } catch (_error) {
-          /* ignore */
-        }
-        return {};
-      }
-
-      async function loadCatalogItems() {
-        const seq = ++catalogSeq;
-        const state = catalogState();
-        catalogLoading = true;
-        catalogError = "";
-        updateCatalogNote();
-        renderSearchResults();
-
-        let items = null;
-        if (ctx.catalog && typeof ctx.catalog.listItems === "function") {
-          try {
-            const listed = ctx.catalog.listItems();
-            if (Array.isArray(listed) && listed.length) items = listed;
-          } catch (_error) {
-            /* fall back to cache */
-          }
-        }
-        if (!items || !items.length) items = await readCachedCatalogItems();
-        if (unmounted || seq !== catalogSeq) return;
-
-        if ((!items || !items.length) && state.loaded && typeof storage.api === "function") {
-          try {
-            const res = await storage.api("/api/v1/catalog", { timeoutMs: 60000 });
-            if (unmounted || seq !== catalogSeq) return;
-            if (res && res.ok && res.data) {
-              let payload = null;
-              if (ctx.catalog && typeof ctx.catalog.parseCatalogPayload === "function") {
-                payload = ctx.catalog.parseCatalogPayload(res.data);
-              }
-              if (payload && Array.isArray(payload.items)) items = payload.items;
-            } else if (res && res.error) {
-              catalogError = res.error;
-            }
-          } catch (error) {
-            catalogError = (error && error.message) || String(error);
-          }
-        }
-        if (unmounted || seq !== catalogSeq) return;
-        catalogMiners = items ? logic.catalogMinerItems(items) : [];
+        catalogMiners = logic.catalogMinerItems(items);
         catalogLoading = false;
-        updateCatalogNote();
-        renderSearchResults();
+        catalogLoaded = true;
+        renderInventoryList();
+        updateCatalogCount();
       }
 
-      function updateCatalogNote() {
-        if (!catalogNoteEl) return;
-        const state = catalogState();
-        let text;
-        if (catalogLoading) {
-          text = "Loading cached catalog…";
-        } else if (catalogMiners.length > 0) {
-          text = `Cached catalog ready: ${catalogMiners.length} miner variant(s). Only plan layout is stored — miner stats are saved snapshots.`;
-        } else if (catalogError) {
-          text = `Catalog unavailable: ${catalogError}. You can still edit, import or reset your saved plan.`;
-        } else if (!state.loaded) {
-          text = "Catalog is not loaded yet. Miner search will fill in as soon as the cached catalog is available.";
-        } else {
-          text = "No miner items found in the cached catalog yet.";
-        }
-        catalogNoteEl.textContent = text;
-      }
-
-      function addCatalogMiner(item) {
-        const miner = logic.itemToMiner(item);
-        const result = logic.addMiner(plan, plan.selectedRackId, miner);
-        if (!result.ok) {
-          setObj(minerStatus, result.error, "error");
-          render();
-          return;
-        }
-        const rackName = rackNameById(result.plan, result.rackId);
-        plan = result.plan;
-        setObj(minerStatus, `Added ${result.miner.name} to ${rackName}.`, "ok");
-        persistPlan();
-        render();
-      }
-
-      function renderSearchResults() {
-        if (!resultsEl) return;
-        const children = [];
-        if (catalogMiners.length === 0) {
-          children.push(
-            h("p", {
-              class: "rt-note",
-              text: catalogLoading ? "Loading miners…" : "No catalog miners available to add yet.",
-            })
-          );
-          resultsEl.replaceChildren(...children);
-          return;
-        }
-        const matched = logic.filterMiners(catalogMiners, searchQuery, logic.MINER_SEARCH_LIMIT);
-        children.push(
-          h("p", {
-            class: "rt-note rt-room__result-count",
-            text: searchQuery.trim()
-              ? `${matched.length} match(es) shown for “${searchQuery.trim()}” (capped at ${logic.MINER_SEARCH_LIMIT}).`
-              : `${matched.length} of ${catalogMiners.length} miner variant(s) shown (capped at ${logic.MINER_SEARCH_LIMIT}). Type to search.`,
-          })
-        );
-        if (matched.length === 0) {
-          children.push(h("p", { class: "rt-note", text: "No miners match that search." }));
-          resultsEl.replaceChildren(...children);
-          return;
-        }
-        const list = h("div", { class: "rt-room__results" });
-        for (const item of matched) {
-          const width = logic.minerWidth(item.width);
-          const level = item.level !== null && item.level !== undefined && item.level !== "" ? `Lv ${item.level}` : "Lv ?";
-          const rarity = item.rarity || "Unknown rarity";
-          const row = h(
-            "div",
-            { class: "rt-room__result" },
-            h("div", { class: "rt-room__result-main" },
-              h("div", { class: "rt-room__result-name", text: item.name || "Miner" }),
-              h("div", {
-                class: "rt-room__result-meta",
-                text: `${level} · ${rarity} · ${formatPh(itemPowerPh(item))} raw · +${formatPercent(item.bonusPercent)} bonus · ${width} cell(s)`,
-              })
-            ),
-            h("button", {
-              type: "button",
-              class: "rt-btn rt-btn--ghost rt-room__small-btn",
-              text: "Add",
-              onclick: () => addCatalogMiner(item),
-            })
-          );
-          list.appendChild(row);
-        }
-        children.push(list);
-        resultsEl.replaceChildren(...children);
+      function updateCatalogCount() {
+        if (!catalogCountEl) return;
+        if (catalogLoading) catalogCountEl.textContent = "Loading miner inventory…";
+        else if (!catalogMiners.length) catalogCountEl.textContent = "No miners in catalog yet";
+        else catalogCountEl.textContent = `${catalogMiners.length} miner card${catalogMiners.length === 1 ? "" : "s"} available — click one to add to the selected rack`;
       }
 
       /* ------------------------------ actions ---------------------------- */
 
-      function applyPlanResult(result, okText, statusTarget) {
-        if (!result.ok) {
-          setObj(statusTarget, result.error || "Action failed.", "error");
-          render();
+      function applyPlanResult(result, successMessage) {
+        if (!result || !result.ok) {
+          setStatusMessage((result && result.error) || "Action failed", "error");
           return false;
         }
-        plan = result.plan;
-        if (okText) setObj(statusTarget, okText, "ok");
-        persistPlan();
-        render();
+        plan = logic.normalizePlan(result.plan);
+        lastSavedJson = logic.serializePlan(plan);
+        saveSoon();
+        if (successMessage) setStatusMessage(successMessage, "ok");
+        renderAll();
         return true;
       }
 
-      function addRackAction() {
-        applyPlanResult(logic.addRack(plan, {}), "Rack added.", layoutStatus);
-      }
-
-      function selectRackAction(rackId) {
+      function selectRack(rackId) {
         const result = logic.setSelectedRack(plan, rackId);
-        if (!result.ok) {
-          setObj(layoutStatus, result.error, "error");
-          render();
-          return;
-        }
-        plan = result.plan;
-        persistPlan();
-        render();
+        if (!result.ok) return;
+        plan = logic.normalizePlan(result.plan);
+        saveSoon();
+        renderRacks();
+        renderEditor();
+        renderInventoryList();
       }
 
-      function updateRackAction(rackId, patch) {
+      function addMinerToRack(rackId, item) {
+        const rack = logic.findRack(plan, rackId);
+        if (!rack) {
+          setStatusMessage("Rack not found", "error");
+          return;
+        }
+        const miner = logic.itemToMiner(item);
+        if (!miner) {
+          setStatusMessage("That catalog item cannot be placed as a miner", "error");
+          return;
+        }
+        const result = logic.addMiner(plan, rackId, miner);
+        if (!result.ok) {
+          setStatusMessage(result.error || "Could not add miner", "error");
+          return;
+        }
+        const rackAfter = logic.findRack(result.plan, rackId);
+        applyPlanResult(result, `${miner.name} added to ${rackAfter ? rackAfter.name : "rack"}`);
+      }
+
+      function removeMinerFromRack(rackId, minerUid) {
+        const result = logic.removeMiner(plan, rackId, minerUid);
+        applyPlanResult(result, "Miner removed");
+      }
+
+      function addEmptyRack() {
+        const result = logic.addRack(plan);
+        applyPlanResult(result, "Rack added — select it and add miners");
+      }
+
+      function duplicateSelectedRack() {
+        const rackId = plan.selectedRackId;
+        const result = logic.duplicateRack(plan, rackId);
+        applyPlanResult(result, "Rack duplicated");
+      }
+
+      function removeSelectedRack() {
+        const rackId = plan.selectedRackId;
+        const result = logic.removeRack(plan, rackId);
+        applyPlanResult(result, "Rack removed");
+      }
+
+      function clearSelectedRack() {
+        const rackId = plan.selectedRackId;
+        const result = logic.clearRack(plan, rackId);
+        applyPlanResult(result, "Rack cleared");
+      }
+
+      function updateRackField(patch) {
+        const rackId = plan.selectedRackId;
         const result = logic.updateRack(plan, rackId, patch);
-        if (!result.ok) {
-          setObj(layoutStatus, result.error, "error");
-          render();
-          return;
+        if (!result || !result.ok) {
+          setStatusMessage((result && result.error) || "Could not update rack", "error");
+          return false;
         }
-        plan = result.plan;
-        persistPlan();
-        render();
+        plan = logic.normalizePlan(result.plan);
+        saveSoon();
+        renderAll();
+        return true;
       }
 
-      function duplicateRackAction(rackId) {
-        applyPlanResult(logic.duplicateRack(plan, rackId), "Rack duplicated.", layoutStatus);
-      }
-
-      function removeRackAction(rackId) {
-        applyPlanResult(logic.removeRack(plan, rackId), "Rack removed.", layoutStatus);
-      }
-
-      function clearRackAction(rackId) {
-        applyPlanResult(logic.clearRack(plan, rackId), "Rack cleared.", layoutStatus);
-      }
-
-      function removeMinerAction(rackId, minerUid) {
-        applyPlanResult(logic.removeMiner(plan, rackId, minerUid), "Miner removed.", layoutStatus);
-      }
-
-      function moveMinerAction(fromRackId, minerUid, toRackId) {
-        applyPlanResult(
-          logic.moveMiner(plan, fromRackId, minerUid, toRackId),
-          `Miner moved to ${rackNameById(plan, toRackId)}.`,
-          layoutStatus
-        );
-      }
-
-      function budgetAction(rawValue) {
-        const trimmed = String(rawValue === undefined || rawValue === null ? "" : rawValue).trim();
-        const result = logic.setBudget(plan, trimmed === "" ? null : trimmed);
-        if (!result.ok) {
-          setObj(statsStatus, result.error, "error");
-          render();
-          return;
+      function focusInventorySearch() {
+        if (searchInput) {
+          searchInput.focus();
+          searchInput.select?.();
         }
-        plan = result.plan;
-        setObj(
-          statsStatus,
-          trimmed === "" ? "Budget cleared." : `Budget set to ${formatRlt(plan.budgetRlt)}.`,
-          "ok"
-        );
-        persistPlan();
-        render();
-      }
-
-      function snapshotBaselineAction() {
-        plan = logic.snapshotBaseline(plan);
-        setObj(statsStatus, "Baseline snapshot stored.", "ok");
-        persistPlan();
-        render();
-      }
-
-      function clearBaselineAction() {
-        plan = logic.clearBaseline(plan);
-        setObj(statsStatus, "Baseline cleared.", "ok");
-        persistPlan();
-        render();
-      }
-
-      function saveNowAction() {
-        persistPlan();
-        setObj(dataStatus, "Plan saved to extension storage.", "ok");
-        render();
-      }
-
-      function resetPlanAction() {
-        let confirmed = true;
-        try {
-          if (typeof window !== "undefined" && typeof window.confirm === "function") {
-            confirmed = window.confirm("Reset the room plan to a single empty rack?");
-          }
-        } catch (_error) {
-          confirmed = true;
-        }
-        if (!confirmed) return;
-        plan = logic.defaultPlan();
-        setObj(layoutStatus, "Plan reset to default.", "ok");
-        setObj(minerStatus, "", "");
-        setObj(statsStatus, "", "");
-        setObj(dataStatus, "Plan reset to default.", "ok");
-        persistPlan();
-        render();
-      }
-
-      function copyExportAction() {
-        const text = logic.serializePlan(plan);
-        const fallbackCopy = () => {
+        const section = inventoryEl?.closest(".rt-room-int__inventory");
+        if (section && typeof section.scrollIntoView === "function") {
           try {
-            const area = document.createElement("textarea");
-            area.value = text;
-            area.setAttribute("readonly", "");
-            area.style.position = "fixed";
-            area.style.opacity = "0";
-            document.body.appendChild(area);
-            area.select();
-            const ok = document.execCommand("copy");
-            area.remove();
-            return ok;
+            section.scrollIntoView({ block: "nearest", behavior: "smooth" });
           } catch (_error) {
-            return false;
+            /* ignore */
           }
-        };
-        const finish = (ok) => {
-          setObj(
-            dataStatus,
-            ok ? "Plan JSON copied to clipboard." : "Could not copy automatically — select the export text and copy it manually.",
-            ok ? "ok" : "error"
-          );
-          render();
-        };
-        try {
-          if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-            navigator.clipboard.writeText(text).then(
-              () => finish(true),
-              () => finish(fallbackCopy())
-            );
-            return;
-          }
-        } catch (_error) {
-          /* fall through to execCommand */
         }
-        finish(fallbackCopy());
+        setStatusMessage("Choose a miner from the inventory below (or drag one onto a rack).", "info");
       }
 
-      function downloadExportAction() {
-        try {
-          const blob = new Blob([logic.serializePlan(plan)], { type: "application/json" });
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement("a");
-          link.href = url;
-          link.download = "rollertools-room-plan.json";
-          link.rel = "noopener";
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          setTimeout(() => {
-            try {
-              URL.revokeObjectURL(url);
-            } catch (_error) {
-              /* ignore */
-            }
-          }, 1000);
-          setObj(dataStatus, "Download started: rollertools-room-plan.json", "ok");
-        } catch (error) {
-          setObj(dataStatus, `Download failed: ${(error && error.message) || error}`, "error");
-        }
-        render();
+      /* ------------------------------ rendering -------------------------- */
+
+      function buildStatCard(label) {
+        const card = h("div", { class: "rt-room-int__stat" });
+        const labelEl = h("span", { class: "rt-room-int__stat-label", text: label });
+        const valueEl = h("strong", { class: "rt-room-int__stat-value", text: "—" });
+        const noteEl = h("span", { class: "rt-room-int__stat-note", text: "" });
+        card.append(labelEl, valueEl, noteEl);
+        return { card, valueEl, noteEl };
       }
 
-      function importJsonAction() {
-        const result = logic.deserializePlan(importText);
-        if (!result.ok) {
-          setObj(dataStatus, result.error, "error");
-          render();
+      function renderStats() {
+        if (!statsEl) return;
+        const stats = logic.computeRoomStats(plan);
+        const cards = [];
+        const addCard = (label, value, note) => {
+          const ref = buildStatCard(label);
+          ref.valueEl.textContent = value;
+          ref.noteEl.textContent = note;
+          cards.push(ref.card);
+        };
+        addCard("Effective power", formatPowerPh(stats.effectivePowerPh), `${stats.minerCount} miner${stats.minerCount === 1 ? "" : "s"} across ${stats.rackCount} rack${stats.rackCount === 1 ? "" : "s"}`);
+        addCard("Raw power", formatPowerPh(stats.rawPowerPh), `miner bonus sum ${formatPercent(stats.minerBonusSumPercent)}`);
+        addCard("Cells used", `${stats.cellsUsed} / ${stats.capacity}`, stats.overCapacity ? "Over capacity" : `${stats.cellsFree} free`);
+        addCard("Racks / bonus", String(stats.rackCount), `avg rack bonus ${formatPercent(stats.averageRackBonusPercent)}`);
+        if (stats.rltPerPh !== null) addCard("RLT/PH estimate", formatRltPerPh(stats.rltPerPh), "budget ÷ effective power");
+        else addCard("RLT/PH estimate", "—", "enter an optional RLT budget below");
+        statsEl.replaceChildren(...cards);
+      }
+
+      function rackTile(rack) {
+        const stats = logic.computeRackStats(rack);
+        const selected = rack.id === plan.selectedRackId;
+        const tile = h("button", {
+          type: "button",
+          class: `rt-room-tile${selected ? " is-selected" : ""}${stats.overCapacity ? " is-over" : ""}`,
+          "data-rack-id": rack.id,
+          "aria-pressed": selected ? "true" : "false",
+        });
+        const head = h("div", { class: "rt-room-tile__head" });
+        if (stats.rackBonusPercent > 0) {
+          head.append(h("span", { class: "rt-room-tile__bonus", text: `+${formatPercent(stats.rackBonusPercent)}` }));
+        }
+        const title = h("span", { class: "rt-room-tile__name", text: rack.name });
+        const power = h("span", { class: "rt-room-tile__power", text: formatPowerPh(stats.effectivePowerPh) });
+        head.append(title, power);
+        const sub = h("span", {
+          class: "rt-room-tile__meta",
+          text: `${stats.minerCount} miner${stats.minerCount === 1 ? "" : "s"} · ${stats.cellsUsed}/${stats.capacity} cells`,
+        });
+        const preview = h("span", { class: "rt-room-tile__preview" });
+        for (const miner of rack.miners.slice(0, 6)) {
+          if (miner.imageUrl) {
+            const img = h("img", { src: miner.imageUrl, alt: miner.name || "miner", loading: "lazy" });
+            img.addEventListener("error", () => img.remove(), { once: true });
+            preview.appendChild(img);
+          }
+        }
+        if (!rack.miners.length) preview.append(h("span", { class: "rt-room-tile__empty", text: "Empty rack" }));
+        tile.append(head, sub, preview);
+        tile.addEventListener("click", () => selectRack(rack.id));
+        tile.addEventListener("dragover", (event) => {
+          event.preventDefault();
+          tile.classList.add("is-drag-target");
+        });
+        tile.addEventListener("dragleave", () => tile.classList.remove("is-drag-target"));
+        tile.addEventListener("drop", (event) => {
+          event.preventDefault();
+          tile.classList.remove("is-drag-target");
+          let item = null;
+          try {
+            const text = event.dataTransfer.getData("application/x-rollertools-miner") || event.dataTransfer.getData("text/plain");
+            if (text) item = JSON.parse(text);
+          } catch (_error) {
+            item = null;
+          }
+          if (!item) return;
+          const source = catalogMiners.find((m) => String(m.itemId) === String(item.itemId));
+          selectRack(rack.id);
+          addMinerToRack(rack.id, source || item);
+        });
+        return tile;
+      }
+
+      function renderRacks() {
+        if (!racksEl) return;
+        const tiles = [];
+        for (const rack of plan.racks) tiles.push(rackTile(rack));
+        const addTile = h("button", {
+          type: "button",
+          class: "rt-room-tile rt-room-tile--add",
+          title: "Add another rack",
+        });
+        addTile.append(h("span", { class: "rt-room-tile__plus", text: "+" }), h("span", { text: "Add rack" }));
+        addTile.addEventListener("click", addEmptyRack);
+        tiles.push(addTile);
+        racksEl.replaceChildren(...tiles);
+      }
+
+      function renderEditor() {
+        if (!editorEl) return;
+        const rack = logic.findRack(plan, plan.selectedRackId) || plan.racks[0];
+        if (!rack) {
+          editorEl.replaceChildren(h("p", { class: "rt-note", text: "No rack selected." }));
           return;
         }
-        plan = result.plan;
-        importText = "";
-        const extra = result.warnings && result.warnings.length ? ` (${result.warnings[0]})` : "";
-        setObj(dataStatus, `Plan imported.${extra}`, "ok");
-        setObj(layoutStatus, "", "");
-        setObj(minerStatus, "", "");
-        setObj(statsStatus, "", "");
-        persistPlan();
-        render();
-      }
+        const stats = logic.computeRackStats(rack);
+        const nodes = [];
 
-      /* ------------------------------ render ----------------------------- */
-
-      function statusCard(title, value, note) {
-        return h(
-          "div",
-          { class: "rt-status-card rt-room__stat-card" },
-          h("h3", { text: title }),
-          h("p", { class: "rt-status-value rt-room__stat-value", text: value }),
-          h("p", { class: "rt-note rt-room__stat-note", text: note })
+        const head = h("div", { class: "rt-room-editor__head" });
+        const titleWrap = h("div", { class: "rt-room-editor__title" });
+        titleWrap.append(
+          h("span", { class: "rt-room-editor__eyebrow", text: "Edit" }),
+          h("h3", { text: rack.name })
         );
-      }
+        const actions = h("div", { class: "rt-room-editor__actions" });
+        const dupBtn = h("button", { type: "button", class: "rt-btn rt-btn--ghost rt-room-editor__small", text: "Duplicate", title: "Duplicate this rack" });
+        dupBtn.addEventListener("click", duplicateSelectedRack);
+        const clearBtn = h("button", { type: "button", class: "rt-btn rt-btn--ghost rt-room-editor__small", text: "Clear", title: "Remove all miners from this rack" });
+        clearBtn.addEventListener("click", clearSelectedRack);
+        const removeBtn = h("button", { type: "button", class: "rt-btn rt-btn--ghost rt-room-editor__small rt-room-editor__danger", text: "Remove rack" });
+        removeBtn.disabled = plan.racks.length <= 1;
+        removeBtn.addEventListener("click", removeSelectedRack);
+        actions.append(dupBtn, clearBtn, removeBtn);
+        head.append(titleWrap, actions);
+        nodes.push(head);
 
-      function buildComparison(comparison) {
-        const rows = [
-          ["Effective power (estimate)", formatPh(comparison.current.effectivePowerPh), formatPh(comparison.baseline.effectivePowerPh), `${comparison.delta.effectivePowerPh >= 0 ? "+" : ""}${formatPh(Math.abs(comparison.delta.effectivePowerPh))}${comparison.delta.effectivePowerPh < 0 ? " lower" : ""}`],
-          ["Raw power", formatPh(comparison.current.rawPowerPh), formatPh(comparison.baseline.rawPowerPh), `${comparison.delta.rawPowerPh >= 0 ? "+" : ""}${formatPh(Math.abs(comparison.delta.rawPowerPh))}${comparison.delta.rawPowerPh < 0 ? " lower" : ""}`],
-          ["Cells used", `${comparison.current.cellsUsed} / ${comparison.current.capacity}`, `${comparison.baseline.cellsUsed} / ${comparison.baseline.capacity}`, `${comparison.delta.cellsUsed >= 0 ? "+" : ""}${comparison.delta.cellsUsed}`],
-          ["Miners", String(comparison.current.minerCount), String(comparison.baseline.minerCount), `${comparison.delta.minerCount >= 0 ? "+" : ""}${comparison.delta.minerCount}`],
-          ["Miner bonus sum", `+${formatPercent(comparison.current.minerBonusSumPercent)}`, `+${formatPercent(comparison.baseline.minerBonusSumPercent)}`, `${comparison.delta.minerBonusSumPercent >= 0 ? "+" : ""}${formatPercent(comparison.delta.minerBonusSumPercent)}`],
-          ["Effective PH / cell", formatPh(comparison.current.effectivePowerPerCell), formatPh(comparison.baseline.effectivePowerPerCell), null],
-        ];
-        const tbody = h("tbody");
-        for (const [label, currentText, baselineText, deltaText] of rows) {
-          tbody.appendChild(
-            h(
-              "tr",
-              null,
-              h("th", { scope: "row", text: label }),
-              h("td", { text: currentText }),
-              h("td", { text: baselineText }),
-              h("td", { text: deltaText !== null ? deltaText : "" })
-            )
-          );
-        }
-        let savedLabel = "Baseline saved";
-        if (comparison.savedAt) {
-          try {
-            savedLabel = `Baseline saved ${new Date(comparison.savedAt).toLocaleString()}`;
-          } catch (_error) {
-            /* keep fallback label */
-          }
-        }
-        return h(
-          "div",
-          { class: "rt-room__compare-wrap" },
-          h("p", { class: "rt-note", text: `${savedLabel}. Current vs baseline (planning estimate).` }),
-          h(
-            "table",
-            { class: "rt-room__compare" },
-            h(
-              "thead",
-              null,
-              h("tr", null, h("th", { scope: "col", text: "Metric" }), h("th", { scope: "col", text: "Current" }), h("th", { scope: "col", text: "Baseline" }), h("th", { scope: "col", text: "Delta" }))
-            ),
-            tbody
-          )
+        // Rack settings box
+        const settings = h("div", { class: "rt-room-editor__settings" });
+        const nameField = h("label", { class: "rt-room-int__field" },
+          h("span", { text: "Rack name" }),
+          h("input", {
+            type: "text",
+            value: rack.name,
+            maxlength: "32",
+            onchange: (event) => {
+              const ok = updateRackField({ name: event.target.value });
+              if (!ok && editorEl) renderEditor();
+            },
+          })
         );
-      }
-
-      function renderRackCard(rack, rackIndex, stats) {
-        const isSelected = plan.selectedRackId === rack.id;
-        const rs = stats.racks[rackIndex] || logic.computeRackStats(rack);
-        const idBase = `rt-room-rack-${rackIndex}`;
-
-        const nameInput = h("input", {
-          id: `${idBase}-name`,
-          type: "text",
-          value: rack.name,
-          maxlength: "60",
-          onchange: (event) => updateRackAction(rack.id, { name: event.target.value }),
-        });
-
-        const presetSelect = h("select", {
-          id: `${idBase}-preset`,
-          onchange: (event) => updateRackAction(rack.id, { presetId: event.target.value }),
-        });
+        const presetSelect = h("select", { "aria-label": "Rack preset" });
         for (const preset of logic.RACK_PRESETS) {
-          const option = h("option", { value: preset.id, text: preset.label });
-          if (preset.id === rack.presetId) option.selected = true;
-          presetSelect.appendChild(option);
+          const opt = h("option", { value: preset.id, text: preset.label });
+          if (preset.id === rack.presetId) opt.selected = true;
+          presetSelect.appendChild(opt);
         }
-
+        presetSelect.addEventListener("change", () => {
+          updateRackField({ presetId: presetSelect.value });
+        });
         const bonusInput = h("input", {
-          id: `${idBase}-bonus`,
           type: "number",
           min: "0",
           step: "0.1",
-          value: String(rack.bonusPercent),
-          onchange: (event) => updateRackAction(rack.id, { bonusPercent: event.target.value }),
+          value: String(Number(rack.bonusPercent) || 0),
+          onchange: (event) => updateRackField({ bonusPercent: event.target.value }),
         });
-
-        const capacityInput = h("input", {
-          id: `${idBase}-capacity`,
+        const capInput = h("input", {
           type: "number",
           min: String(logic.MIN_RACK_CAPACITY),
           max: String(logic.MAX_RACK_CAPACITY),
           step: "1",
           value: String(rack.capacity),
-          onchange: (event) => updateRackAction(rack.id, { capacity: event.target.value }),
+          onchange: (event) => updateRackField({ capacity: event.target.value }),
         });
-
-        const head = h(
-          "div",
-          { class: "rt-room__rack-head" },
-          h(
-            "div",
-            { class: "rt-room__rack-title" },
-            isSelected ? h("span", { class: "rt-pill", text: "Add target" }) : null,
-            h("strong", { text: rack.name })
-          ),
-          h(
-            "div",
-            { class: "rt-form__actions rt-room__rack-actions" },
-            !isSelected
-              ? h("button", {
-                  type: "button",
-                  class: "rt-btn rt-btn--ghost rt-room__small-btn",
-                  text: "Use for adding",
-                  onclick: () => selectRackAction(rack.id),
-                })
-              : null,
-            h("button", {
-              type: "button",
-              class: "rt-btn rt-btn--ghost rt-room__small-btn",
-              text: "Duplicate",
-              onclick: () => duplicateRackAction(rack.id),
-            }),
-            h("button", {
-              type: "button",
-              class: "rt-btn rt-btn--ghost rt-btn--danger rt-room__small-btn",
-              text: "Remove",
-              onclick: () => removeRackAction(rack.id),
-            })
-          )
+        settings.append(
+          nameField,
+          h("label", { class: "rt-room-int__field" }, h("span", { text: "Preset" }), presetSelect),
+          h("label", { class: "rt-room-int__field rt-room-int__field--short" }, h("span", { text: "Bonus %" }), bonusInput),
+          h("label", { class: "rt-room-int__field rt-room-int__field--short" }, h("span", { text: "Capacity" }), capInput)
         );
+        nodes.push(settings);
 
-        const form = h(
-          "div",
-          { class: "rt-form rt-room__rack-form" },
-          h("div", { class: "rt-field" }, h("label", { for: `${idBase}-name`, text: "Rack name" }), nameInput),
-          h("div", { class: "rt-field" }, h("label", { for: `${idBase}-preset`, text: "Rack preset (assumed, editable)" }), presetSelect),
-          h("div", { class: "rt-field" }, h("label", { for: `${idBase}-bonus`, text: "Rack bonus %" }), bonusInput),
-          h(
-            "div",
-            { class: "rt-field" },
-            h("label", { for: `${idBase}-capacity`, text: `Capacity (${logic.MIN_RACK_CAPACITY}–${logic.MAX_RACK_CAPACITY} cells)` }),
-            capacityInput
-          )
-        );
-
-        const statsLine = h(
-          "p",
-          { class: "rt-room__rack-stats" },
-          h("span", { class: "rt-badge", text: `${rs.minerCount} miner(s)` }),
-          h("span", { text: `Raw ${formatPh(rs.rawPowerPh)}` }),
-          h("span", { text: `Miner bonus sum +${formatPercent(rs.minerBonusSumPercent)}` }),
-          h("span", { text: `Rack bonus +${formatPercent(rs.rackBonusPercent)}` }),
-          h("span", { text: `Effective ${formatPh(rs.effectivePowerPh)}` }),
-          h("span", { text: `Cells ${rs.cellsUsed}/${rs.capacity} (${rs.cellsFree} free)` }),
-          h("span", { text: `${formatPh(rs.effectivePowerPerCell)} effective/cell` })
-        );
-
-        const cardChildren = [head, form, statsLine];
-        if (rs.overCapacity) {
-          cardChildren.push(
-            h("p", {
-              class: "rt-inline-status is-error",
-              text: `Over capacity: ${rs.cellsUsed} cells used of ${rs.capacity}. Reduce miners or raise capacity.`,
-            })
-          );
+        // Rack slots grid
+        const slots = h("div", { class: "rt-room-slots" });
+        for (const miner of rack.miners) {
+          const slot = h("div", { class: `rt-room-slot rt-room-slot--miner${miner.width > 1 ? " is-wide" : ""}`, title: `${miner.name} — ${formatPowerPh(miner.powerPh)}, bonus ${formatPercent(miner.bonusPercent)}` });
+          const img = miner.imageUrl ? h("img", { src: miner.imageUrl, alt: "", loading: "lazy" }) : null;
+          if (img) img.addEventListener("error", () => img.remove(), { once: true });
+          const name = h("span", { class: "rt-room-slot__name", text: miner.name || "Miner" });
+          const meta = h("span", { class: "rt-room-slot__meta", text: `${formatPowerPh(miner.powerPh)} · ${formatPercent(miner.bonusPercent)}` });
+          const remove = h("button", { type: "button", class: "rt-room-slot__remove", title: "Remove miner", "aria-label": `Remove ${miner.name}`, text: "×" });
+          remove.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            removeMinerFromRack(rack.id, miner.uid);
+          });
+          if (img) slot.append(img);
+          slot.append(name, meta, remove);
+          slots.appendChild(slot);
         }
-
-        if (rack.miners.length === 0) {
-          cardChildren.push(h("p", { class: "rt-note rt-room__empty", text: "No miners placed in this rack yet." }));
-        } else {
-          const minerList = h("div", { class: "rt-room__miners" });
-          for (const miner of rack.miners) {
-            const imgUrl = typeof ctx.safeHttpUrl === "function" ? ctx.safeHttpUrl(miner.imageUrl) : null;
-            const levelLabel = miner.level !== null && miner.level !== undefined ? `Lv ${miner.level}` : "Lv ?";
-            const otherRacks = plan.racks.filter((other) => other.id !== rack.id);
-            const moveSelect = h("select", {
-              class: "rt-room__move",
-              "aria-label": `Move ${miner.name} to another rack`,
-              onchange: (event) => {
-                const targetId = event.target.value;
-                if (!targetId) return;
-                moveMinerAction(rack.id, miner.uid, targetId);
-              },
-            });
-            moveSelect.appendChild(h("option", { value: "", text: otherRacks.length ? "Move to…" : "No other rack" }));
-            for (const other of otherRacks) {
-              const free = other.capacity - logic.rackUsedCells(other);
-              moveSelect.appendChild(h("option", { value: other.id, text: `${other.name} (${free} free)` }));
-            }
-            if (otherRacks.length === 0) moveSelect.disabled = true;
-
-            const rowChildren = [];
-            if (imgUrl) {
-              rowChildren.push(h("img", { class: "rt-room__miner-icon", src: imgUrl, alt: "", loading: "lazy" }));
-            }
-            rowChildren.push(
-              h(
-                "div",
-                { class: "rt-room__miner-main" },
-                h("div", { class: "rt-room__miner-name", text: miner.name }),
-                h("div", {
-                  class: "rt-room__miner-meta",
-                  text: `${levelLabel} · ${miner.rarity || "Unknown rarity"} · ${formatPh(miner.powerPh)} raw · +${formatPercent(miner.bonusPercent)} bonus · ${miner.width} cell(s)`,
-                })
-              ),
-              moveSelect,
-              h("button", {
-                type: "button",
-                class: "rt-btn rt-btn--ghost rt-btn--danger rt-room__small-btn",
-                text: "Remove",
-                onclick: () => removeMinerAction(rack.id, miner.uid),
-              })
-            );
-            minerList.appendChild(h("div", { class: "rt-room__miner" }, rowChildren));
-          }
-          cardChildren.push(minerList);
+        let freeCells = stats.cellsFree;
+        const emptyCount = Math.max(0, Math.min(freeCells, 12));
+        for (let i = 0; i < emptyCount; i += 1) {
+          const addSlot = h("button", { type: "button", class: "rt-room-slot rt-room-slot--empty" });
+          addSlot.append(h("span", { class: "rt-room-slot__plus", text: "+" }), h("span", { text: "Add miner" }));
+          addSlot.addEventListener("click", () => {
+            selectRack(rack.id);
+            focusInventorySearch();
+          });
+          slots.appendChild(addSlot);
         }
+        nodes.push(slots);
 
-        cardChildren.push(
-          h(
-            "div",
-            { class: "rt-room__rack-foot" },
-            h("button", {
-              type: "button",
-              class: "rt-btn rt-btn--ghost rt-room__small-btn",
-              text: "Clear rack",
-              disabled: rack.miners.length === 0,
-              onclick: () => clearRackAction(rack.id),
-            })
-          )
-        );
-
-        return h(
-          "article",
-          { class: `rt-room__rack${isSelected ? " is-selected" : ""}` },
-          cardChildren
-        );
+        const statsLine = h("p", {
+          class: "rt-room-editor__stats",
+          text: `${stats.minerCount} miner${stats.minerCount === 1 ? "" : "s"} · ${stats.cellsUsed}/${stats.capacity} cells · Raw ${formatPowerPh(stats.rawPowerPh)} · Effective ${formatPowerPh(stats.effectivePowerPh)} · Rack bonus ${formatPercent(stats.rackBonusPercent)}`,
+        });
+        nodes.push(statsLine);
+        if (stats.overCapacity) {
+          nodes.push(h("p", { class: "rt-inline-status is-error", text: "This rack is over capacity — remove miners or raise the capacity." }));
+        }
+        editorEl.replaceChildren(...nodes);
       }
 
-      function render() {
-        if (unmounted) return;
-        const stats = logic.computeRoomStats(plan);
-        const comparison = logic.compareToBaseline(plan);
-
-        const children = [];
-
-        children.push(
-          h(
-            "div",
-            { class: "rt-panel__head" },
-            h(
-              "div",
-              null,
-              h("h2", { text: "Manual room planner" }),
-              h("p", {
-                class: "rt-panel__sub",
-                text: "Plan racks and miners offline with the cached catalog. Every number is an editable planning estimate, stored locally in your extension.",
-              })
-            ),
-            h("span", { class: "rt-pill", text: "Local plan · estimate" })
-          )
-        );
-
-        children.push(
-          h(
-            "div",
-            { class: "rt-notice rt-room__formula" },
-            h("strong", { text: "Formula (estimate): " }),
-            "Rack effective PH = raw PH × (1 + sum of miner bonus % / 100) × (1 + rack bonus % / 100). ",
-            "Room effective PH = sum of rack effective PH. RLT/PH = optional RLT budget ÷ room effective PH. ",
-            "A miner width defaults to 1 cell when missing; rack capacity defaults to 12 cells (allowed 4–24) and rack bonus presets are editable assumptions, not live game data."
-          )
-        );
-
-        children.push(
-          h(
-            "div",
-            { class: "rt-status-grid rt-room__stats" },
-            statusCard("Raw power", formatPh(stats.rawPowerPh), `${stats.minerCount} miner(s) across ${stats.rackCount} rack(s)`),
-            statusCard(
-              "Effective power (estimate)",
-              formatPh(stats.effectivePowerPh),
-              `Miner bonus sum +${formatPercent(stats.minerBonusSumPercent)} · Rack bonus sum +${formatPercent(stats.rackBonusSumPercent)}`
-            ),
-            statusCard(
-              "Cells used",
-              `${stats.cellsUsed} / ${stats.capacity}`,
-              `${stats.cellsFree} free · ${formatPh(stats.effectivePowerPerCell)} effective PH/cell`
-            ),
-            statusCard(
-              "RLT/PH (estimate)",
-              stats.rltPerPh !== null ? formatRltPerPh(stats.rltPerPh) : "—",
-              stats.budgetRlt === null
-                ? "Enter an optional RLT budget below"
-                : `Budget ${formatRlt(stats.budgetRlt)} ÷ ${formatPh(stats.effectivePowerPh)}`
-            )
-          )
-        );
-
-        children.push(
-          h(
-            "div",
-            { class: "rt-form rt-room__budget-form" },
-            h(
-              "div",
-              { class: "rt-field" },
-              h("label", { for: "rt-room-budget", text: "Optional RLT budget (for RLT/PH)" }),
-              h("input", {
-                id: "rt-room-budget",
-                type: "number",
-                min: "0",
-                step: "0.01",
-                value: plan.budgetRlt !== null ? String(plan.budgetRlt) : "",
-                placeholder: "e.g. 25",
-                onchange: (event) => budgetAction(event.target.value),
-              })
-            )
-          )
-        );
-        children.push(buildStatus(statsStatus));
-
-        children.push(
-          h(
-            "div",
-            { class: "rt-room__baseline" },
-            h(
-              "div",
-              { class: "rt-form__actions" },
-              h("button", {
-                type: "button",
-                class: "rt-btn rt-btn--ghost",
-                text: plan.baseline ? "Update baseline" : "Store baseline",
-                onclick: snapshotBaselineAction,
-              }),
-              plan.baseline
-                ? h("button", {
-                    type: "button",
-                    class: "rt-btn rt-btn--ghost",
-                    text: "Clear baseline",
-                    onclick: clearBaselineAction,
-                  })
-                : null
-            ),
-            comparison
-              ? buildComparison(comparison)
-              : h("p", {
-                  class: "rt-note rt-room__baseline-note",
-                  text: "Store the current layout as a baseline to compare current vs planned effective power and cells.",
-                })
-          )
-        );
-
-        children.push(
-          h(
-            "div",
-            { class: "rt-room__section-head" },
-            h(
-              "div",
-              null,
-              h("h3", { text: "Racks & layout" }),
-              h("p", {
-                class: "rt-note",
-                text: "Select an add target rack. Each rack has an editable name, bonus %, preset and capacity (4–24 cells, default 12). Duplicate a rack to plan multiple racks quickly.",
-              })
-            ),
-            h("button", {
-              type: "button",
-              class: "rt-btn rt-btn--ghost",
-              text: "Add rack",
-              onclick: addRackAction,
-            })
-          )
-        );
-        children.push(buildStatus(layoutStatus));
-
-        for (let i = 0; i < plan.racks.length; i += 1) {
-          children.push(renderRackCard(plan.racks[i], i, stats));
+      function minerCard(item) {
+        const card = h("button", {
+          type: "button",
+          class: "rt-room-miner-card",
+          draggable: "true",
+          title: `Add ${item.name || "miner"} to ${logic.findRack(plan, plan.selectedRackId)?.name || "selected rack"}`,
+        });
+        const imgWrap = h("span", { class: "rt-room-miner-card__img" });
+        if (item.imageUrl) {
+          const img = h("img", { src: item.imageUrl, alt: item.name || "miner", loading: "lazy" });
+          img.addEventListener("error", () => img.remove(), { once: true });
+          imgWrap.appendChild(img);
         }
-
-        const targetSelect = h("select", {
-          id: "rt-room-target-rack",
-          onchange: (event) => {
-            const result = logic.setSelectedRack(plan, event.target.value);
-            if (!result.ok) {
-              setObj(minerStatus, result.error, "error");
-              render();
-              return;
-            }
-            plan = result.plan;
-            persistPlan();
-            render();
-          },
+        const info = h("span", { class: "rt-room-miner-card__info" });
+        const name = h("strong", { class: "rt-room-miner-card__name", text: item.name || item.itemId || "Miner" });
+        const rarity = item.rarity || logic.RARITY_NAMES?.[Number(item.level)] || `Level ${item.level ?? 0}`;
+        const meta = h("span", { class: "rt-room-miner-card__meta", text: `${rarity} · ${formatPowerPh(item.powerPh)}${item.bonusPercent ? ` · ${formatPercent(item.bonusPercent)}` : ""} · ${item.width > 1 ? "2 cells" : "1 cell"}` });
+        info.append(name, meta);
+        const add = h("span", { class: "rt-room-miner-card__add", text: "+" });
+        card.append(imgWrap, info, add);
+        card.addEventListener("click", () => addMinerToRack(plan.selectedRackId, item));
+        card.addEventListener("dragstart", (event) => {
+          try {
+            event.dataTransfer.effectAllowed = "copy";
+            const payload = JSON.stringify({
+              itemType: "miner",
+              itemId: item.itemId,
+              name: item.name,
+              power: item.power,
+              powerPh: item.powerPh,
+              bonusPercent: item.bonusPercent,
+              width: item.width,
+              level: item.level,
+              rarity: item.rarity,
+              rarityColor: item.rarityColor,
+              imageUrl: item.imageUrl,
+            });
+            event.dataTransfer.setData("application/x-rollertools-miner", payload);
+            event.dataTransfer.setData("text/plain", payload);
+          } catch (_error) {
+            /* ignore */
+          }
         });
-        for (const rack of plan.racks) {
-          const free = rack.capacity - logic.rackUsedCells(rack);
-          const option = h("option", {
-            value: rack.id,
-            text: `${rack.name} — ${Math.max(0, free)} / ${rack.capacity} cells free`,
-          });
-          if (rack.id === plan.selectedRackId) option.selected = true;
-          targetSelect.appendChild(option);
+        return card;
+      }
+
+      function renderInventoryList() {
+        if (!inventoryEl) return;
+        if (catalogLoading) {
+          inventoryEl.replaceChildren(h("p", { class: "rt-note", text: "Loading miner cards from the cached catalog…" }));
+          return;
         }
-
-        catalogNoteEl = h("p", { class: "rt-note rt-room__catalog-note" });
-        resultsEl = h("div", { class: "rt-room__search-results" });
-
-        children.push(
-          h(
-            "div",
-            { class: "rt-room__add" },
-            h("h3", { text: "Add miner from catalog" }),
-            catalogNoteEl,
-            h(
-              "div",
-              { class: "rt-form rt-room__add-form" },
-              h("div", { class: "rt-field" },
-                h("label", { for: "rt-room-target-rack", text: "Place into rack" }),
-                targetSelect
-              ),
-              h("div", { class: "rt-field" },
-                h("label", { for: "rt-room-search", text: "Search catalog miners" }),
-                h("input", {
-                  id: "rt-room-search",
-                  type: "text",
-                  value: searchQuery,
-                  placeholder: "Name, rarity or level (e.g. rare level 2)",
-                  oninput: (event) => {
-                    searchQuery = event.target.value;
-                    renderSearchResults();
-                  },
-                })
-              )
-            ),
-            resultsEl,
-            buildStatus(minerStatus)
-          )
-        );
-
-        const exportArea = h("textarea", {
-          class: "rt-room__json",
-          readonly: true,
-          rows: "8",
-          spellcheck: "false",
-          "aria-label": "Exported plan JSON",
-        });
-        exportArea.value = logic.serializePlan(plan);
-
-        const importArea = h("textarea", {
-          class: "rt-room__json",
-          rows: "8",
-          spellcheck: "false",
-          placeholder: "Paste plan JSON here, then click Import JSON",
-          "aria-label": "Import plan JSON",
-          oninput: (event) => {
-            importText = event.target.value;
-          },
-        });
-        importArea.value = importText;
-
-        children.push(
-          h(
-            "div",
-            { class: "rt-room__data" },
-            h("h3", { text: "Save, export & import" }),
+        const matches = logic.filterMiners(catalogMiners, inventoryQuery, INVENTORY_PAGE_LIMIT);
+        if (!matches.length) {
+          inventoryEl.replaceChildren(
             h("p", {
               class: "rt-note",
-              text: "The plan auto-saves to extension storage (storage.local key roomPlanner). Export JSON for backup/sharing; importing replaces the current plan.",
-            }),
-            h(
-              "div",
-              { class: "rt-form__actions rt-room__data-actions" },
-              h("button", { type: "button", class: "rt-btn rt-btn--ghost", text: "Save now", onclick: saveNowAction }),
-              h("button", { type: "button", class: "rt-btn rt-btn--ghost rt-btn--danger", text: "Reset plan", onclick: resetPlanAction })
-            ),
-            buildStatus(dataStatus),
-            h(
-              "div",
-              { class: "rt-room__io" },
-              h(
-                "div",
-                { class: "rt-room__io-col" },
-                h("label", { class: "rt-room__io-label", text: "Export JSON" }),
-                exportArea,
-                h(
-                  "div",
-                  { class: "rt-form__actions" },
-                  h("button", { type: "button", class: "rt-btn rt-btn--ghost rt-room__small-btn", text: "Copy JSON", onclick: copyExportAction }),
-                  h("button", { type: "button", class: "rt-btn rt-btn--ghost rt-room__small-btn", text: "Download JSON", onclick: downloadExportAction })
-                )
-              ),
-              h(
-                "div",
-                { class: "rt-room__io-col" },
-                h("label", { class: "rt-room__io-label", text: "Import JSON" }),
-                importArea,
-                h(
-                  "div",
-                  { class: "rt-form__actions" },
-                  h("button", { type: "button", class: "rt-btn rt-btn--ghost rt-room__small-btn", text: "Import JSON", onclick: importJsonAction })
-                )
-              )
-            )
-          )
-        );
-
-        panel.replaceChildren(...children);
-        updateCatalogNote();
-        renderSearchResults();
+              text: catalogMiners.length
+                ? "No miners match that search."
+                : "No miner cards loaded yet — try refreshing or check the API base in Settings & data.",
+            })
+          );
+          return;
+        }
+        inventoryEl.replaceChildren(...matches.map(minerCard));
       }
+
+      function renderAll() {
+        if (unmounted) return;
+        plan = logic.normalizePlan(plan);
+        renderStats();
+        renderRacks();
+        renderEditor();
+        renderInventoryList();
+        updateCatalogCount();
+      }
+
+      /* ------------------------------ skeleton --------------------------- */
+
+      const rootWrap = h("div", { class: "rt-room-int" });
+      const top = h("div", { class: "rt-room-int__top" });
+      const titleWrap = h("div", { class: "rt-room-int__title" });
+      titleWrap.append(
+        h("h2", { text: "My room" }),
+        h("p", {
+          class: "rt-note",
+          text: "Interactive room planner — click a rack to edit it, click or drag miner cards from the inventory to place them. Stats are editable estimates (power × miner bonus × rack bonus).",
+        })
+      );
+      const topActions = h("div", { class: "rt-room-int__top-actions" });
+      const resetBtn = h("button", { type: "button", class: "rt-btn rt-btn--ghost", text: "Reset plan" });
+      resetBtn.addEventListener("click", () => {
+        plan = logic.defaultPlan();
+        lastSavedJson = logic.serializePlan(plan);
+        saveNow();
+        setStatusMessage("Room plan reset.", "ok");
+        renderAll();
+      });
+      const addRackBtn = h("button", { type: "button", class: "rt-btn rt-btn--cyan", text: "+ Add rack" });
+      addRackBtn.addEventListener("click", addEmptyRack);
+      topActions.append(resetBtn, addRackBtn);
+      top.append(titleWrap, topActions);
+
+      const statsWrap = h("div", { class: "rt-room-int__stats-wrap" });
+      statsEl = h("div", { class: "rt-room-int__stats" });
+      const budgetWrap = h("label", { class: "rt-room-int__budget" });
+      budgetWrap.append(h("span", { text: "Optional RLT budget" }));
+      budgetInput = h("input", {
+        type: "number",
+        min: "0",
+        step: "0.01",
+        placeholder: "e.g. 25",
+        value: plan.budgetRlt !== null && plan.budgetRlt !== undefined ? String(plan.budgetRlt) : "",
+      });
+      budgetInput.addEventListener("input", () => {
+        const result = logic.setBudget(plan, budgetInput.value);
+        if (result && result.ok) {
+          plan = result.plan;
+          saveSoon();
+          renderStats();
+        }
+      });
+      budgetWrap.appendChild(budgetInput);
+      statsWrap.append(statsEl, budgetWrap);
+
+      const body = h("div", { class: "rt-room-int__body" });
+      const roomPane = h("section", { class: "rt-room-int__room" });
+      const roomHead = h("div", { class: "rt-room-int__room-head" });
+      roomHead.append(h("span", { class: "rt-room-int__rooms-label", text: "Rooms" }));
+      racksEl = h("div", { class: "rt-room-grid" });
+      roomPane.append(roomHead, racksEl);
+      const editorPane = h("aside", { class: "rt-room-int__editor" });
+      editorEl = h("div", { class: "rt-room-editor" });
+      editorPane.appendChild(editorEl);
+      body.append(roomPane, editorPane);
+
+      const inventorySection = h("section", { class: "rt-room-int__inventory" });
+      const invHead = h("div", { class: "rt-room-int__inventory-head" });
+      const invTitle = h("div", { class: "rt-room-int__inventory-title" });
+      invTitle.append(h("h3", { text: "My inventory" }));
+      catalogCountEl = h("span", { class: "rt-room-int__inventory-count", text: "Loading miner inventory…" });
+      const searchWrap = h("label", { class: "rt-room-int__search" });
+      searchWrap.append(h("span", { text: "Search" }));
+      searchInput = h("input", {
+        type: "search",
+        placeholder: "Search miner name, rarity, level…",
+        autocomplete: "off",
+        spellcheck: "false",
+      });
+      searchInput.addEventListener("input", () => {
+        inventoryQuery = searchInput.value || "";
+        renderInventoryList();
+      });
+      searchWrap.appendChild(searchInput);
+      invHead.append(invTitle, searchWrap);
+      inventorySection.append(invHead, catalogCountEl);
+      inventoryEl = h("div", { class: "rt-room-inventory-list" });
+      inventorySection.appendChild(inventoryEl);
+
+      statusEl = h("p", { class: "rt-inline-status", "aria-live": "polite" });
+      rootWrap.append(top, statsWrap, body, inventorySection, statusEl);
+      panel.replaceChildren(rootWrap);
 
       /* ------------------------------ startup ---------------------------- */
 
-      render();
+      renderAll();
       loadStoredPlan();
-      loadCatalogItems();
+      loadCatalogMiners();
+      if (ctx.catalog && typeof ctx.catalog.subscribe === "function") {
+        try {
+          catalogUnsub = ctx.catalog.subscribe(() => {
+            if (!unmounted) loadCatalogMiners({ force: true });
+          });
+        } catch (_error) {
+          catalogUnsub = null;
+        }
+      }
+      if (statusInfo.text && statusEl) statusEl.textContent = statusInfo.text;
 
       return {
         onActivate() {},
         onDeactivate() {},
         onStorageChange: handleStorageChange,
         onCatalogChange() {
-          loadCatalogItems();
+          if (!unmounted) loadCatalogMiners({ force: true });
         },
         onMarketChange() {},
         unmount() {
           unmounted = true;
-          catalogSeq += 1;
-          catalogNoteEl = null;
-          resultsEl = null;
+          if (saveTimer) clearTimeout(saveTimer);
+          if (statusTimer) clearTimeout(statusTimer);
+          if (typeof catalogUnsub === "function") {
+            try {
+              catalogUnsub();
+            } catch (_error) {
+              /* ignore */
+            }
+          }
+          catalogUnsub = null;
         },
       };
     },

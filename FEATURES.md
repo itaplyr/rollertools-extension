@@ -102,12 +102,20 @@ tables, event tiers, room limits) should provide editable inputs/persisted
 defaults and clearly label them as estimates; never fake live data.
 
 
-## Injected page buttons + popups (0.8.0)
+## Inline page integrations (0.9.0)
 
-`features/page-buttons/` (logic + index + style) injects RollerCoin page buttons
-controlled by `interfaceSettings`: game page (`/game`) replaces the FREE RLT
-button with a Room Calculator button, `/storage*` gets Inventory Stats, and
-`/game/league` gets League Info. Popups reuse registered feature tabs through
+`features/page-buttons/` (logic + index + style) mounts page features directly
+(no buttons or popups), controlled by `interfaceSettings`:
+- game/home page: hides RollerCoin's FREE RLT sprite/taskwall elements and mounts
+  the interactive room planner (`features/room/`) inline under the game room;
+- `/game/league`: mounts the league rewards/promotion panel as a right-side rail;
+- `/storage*`: scans visible inventory cards (`features/inventory/scan.js`) and
+  renders the inventory summary stats strip at the top of the inventory panel
+  (above the tabs).
+
+Mounted features reuse registered tabs through
 `RollertoolsTabs.getTab(featureId).create(panel, ctx)` inside a container with
-id `rollertools-page` so hub/feature CSS applies. `features/merge/tooltip.js`
-handles the 1-second hover merge tooltip.
+id `rollertools-page` so hub/feature CSS applies.
+`features/merge/tooltip.js` handles the 1-second hover merge tooltip using
+cheapest-N live part listings via `market.getBook(...).levels` and
+`logic.cheapestPartsCost(levels, quantity)`.

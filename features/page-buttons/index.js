@@ -1,15 +1,14 @@
 /*
- * Rollertools feature: page section buttons + feature popups.
+ * Rollertools inline page integrations (no buttons / popups):
+ *   - Game/home page: hides RollerCoin's FREE RLT sprite/taskwall elements and
+ *     embeds the interactive room planner inline under the normal room.
+ *   - League page (/game/league): renders league promotion/reward stats in a
+ *     panel on the right side of the page.
+ *   - Storage/inventory page (/storage...): renders inventory summary stats at
+ *     the top of the inventory panel (above the tabs).
  *
- * - Game page (/game): hides RollerCoin's "FREE RLT" button and places a
- *   "Room Calculator" button in its slot (opens the Room planner popup).
- * - Storage/inventory pages (/storage...): adds an "Inventory Stats" button
- *   near the inventory tabs (opens the Inventory summary popup).
- * - League page (/game/league): adds a "League Info" button near the league
- *   cards (opens the League calculator popup).
- *
- * Each button can be toggled in Hub -> Interface. Popups reuse the existing
- * feature tab definitions through RollertoolsTabs.getTab and the hub CSS.
+ * Controlled by Interface settings (roomCalculatorButton, inventoryStatsButton,
+ * leagueInfoButton) and mounted through the registered feature modules.
  */
 (function () {
   "use strict";
@@ -23,478 +22,145 @@
   const tabs = globalThis.RollertoolsTabs;
   const logic =
     (globalThis.RollertoolsFeatureLogic && globalThis.RollertoolsFeatureLogic.pageButtons) || null;
-  if (!ui || !api || !tabs || !logic) return;
+  if (!ui || !api || !core || !tabs || !logic) return;
 
-  const BUTTON_META = {
-    room: {
-      label: "ROOM CALCULATOR",
-      title: "Open the room planner popup",
-      feature: "room",
-      setting: "roomCalculatorButton",
-      popupTitle: "Room calculator",
-      toolbarClass: "rt-section-toolbar--game",
-    },
-    inventory: {
-      label: "INVENTORY STATS",
-      title: "Open the inventory summary and alerts popup",
-      feature: "inventory",
-      setting: "inventoryStatsButton",
-      popupTitle: "Inventory summary",
-      toolbarClass: "rt-section-toolbar--storage",
-    },
-    league: {
-      label: "LEAGUE INFO",
-      title: "Open the league rewards and promotion calculator popup",
-      feature: "league",
-      setting: "leagueInfoButton",
-      popupTitle: "League rewards & promotion",
-      toolbarClass: "rt-section-toolbar--league",
-    },
-  };
+  const FREE_RTL_SELECTORS =
+    ".desk-free-rlt-sprite-wrapper, .mobile-free-rlt-sprite-wrapper";
+  const OWN_UI_SELECTOR =
+    "#rollertools-page, .rt-inline-inventory-stats, .rt-inline-league-rail, .rt-inline-game-room, .rt-merge-tip";
 
   let started = false;
   let settings = logic.normalizeInterfaceSettings(null);
   let syncTimer = null;
   let routeTimer = null;
+  let mainTimer = null;
   let observer = null;
   let lastHref = "";
-  let mainTimer = null;
-  let lastFallbackScan = 0;
-  let popup = null;
+  let leagueEmbed = null;
+  let gameRoomEmbed = null;
+  let inventoryStats = null;
+  let inventoryTimer = null;
+  let inventoryRefreshInFlight = false;
+  let inventoryRefreshPending = null;
   const cleanups = [];
 
   /* ------------------------------ helpers ------------------------------- */
 
   function contentRoot() {
-    return document.querySelector(".content") || document.body;
+    const nodes = Array.from(document.querySelectorAll(".content"));
+    const visible = nodes.find(
+      (el) => el.getClientRects().length > 0 && !el.hasAttribute("data-rollertools-active")
+    );
+    return visible || nodes[0] || document.body;
   }
 
   function hubActive() {
-    return Boolean(document.querySelector(".content[data-rollertools-active]")) || logic.isHubRoute(location.pathname, location.hash);
+    return (
+      Boolean(document.querySelector(".content[data-rollertools-active]")) ||
+      logic.isHubRoute(location.pathname, location.hash)
+    );
   }
 
-  function currentRouteKind() {
+  function isVisible(el) {
+    if (!el || !el.isConnected) return false;
+    try {
+      const style = window.getComputedStyle(el);
+      if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    } catch (_error) {
+      return true;
+    }
+  }
+
+  function detectPageKind() {
+    if (hubActive()) return "hub";
     const pathKind = logic.routeKind(location.pathname, location.hash);
     if (pathKind === "hub") return "hub";
-    if (document.querySelector(".inventory-tab-panel, .inventory-page-container, .storage-container")) return "storage";
+    if (
+      document.querySelector(
+        ".inventory-tab-panel, .inventory-page-container, .storage-container"
+      )
+    ) {
+      return "storage";
+    }
     if (document.querySelector(".leagues-wrapper, .leagues-carousel-wrapper")) return "league";
-    if (document.querySelector(".main-game, .main-game-container")) return "game";
+    if (
+      document.querySelector(
+        ".main-game, .room-menu-container, .main-game-container"
+      )
+    ) {
+      return "game";
+    }
     return pathKind;
   }
 
-  function normalizeText(el) {
-    return String((el && el.textContent) || "")
-      .replace(/\s+/g, " ")
-      .trim();
+  function isStoragePage() {
+    return detectPageKind() === "storage";
   }
 
-  function timing() {
-    return { pathname: location.pathname, hash: location.hash };
+  function isLeaguePage() {
+    return detectPageKind() === "league";
   }
 
-  /* ------------------------------ buttons ------------------------------- */
-
-  function createButton(kind) {
-    const meta = BUTTON_META[kind];
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `rt-section-btn rt-section-btn--${kind}`;
-    btn.setAttribute("data-rt-section-btn", kind);
-    btn.setAttribute("title", meta.title);
-    btn.textContent = meta.label;
-    btn.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      openPopup(kind);
-    });
-    return btn;
+  function isGamePage() {
+    return detectPageKind() === "game";
   }
 
-  function findButton(kind) {
-    const btn = document.querySelector(`[data-rt-section-btn="${kind}"]`);
-    return btn && btn.isConnected ? btn : null;
+  function isOwnElement(el) {
+    return Boolean(el && typeof el.closest === "function" && el.closest(OWN_UI_SELECTOR));
   }
 
-  function removeButton(kind) {
-    for (const el of document.querySelectorAll(`[data-rt-section-btn="${kind}"]`)) el.remove();
-  }
-
-  function removeToolbar(kind) {
-    const cls = BUTTON_META[kind].toolbarClass;
-    for (const el of document.querySelectorAll(`.${cls}`)) el.remove();
-  }
-
-  function createToolbar(kind) {
-    const bar = document.createElement("div");
-    bar.className = `rt-section-toolbar ${BUTTON_META[kind].toolbarClass}`;
-    return bar;
-  }
-
-  function placeToolbar(kind, anchor, position, container) {
-    const existing = findButton(kind);
-    let toolbar = document.querySelector(`.${BUTTON_META[kind].toolbarClass}`);
-    if (toolbar && existing && toolbar.contains(existing)) {
-      // Already placed; move only if anchor relationship changed.
-      if (anchor && position === "before" && toolbar.nextSibling === anchor) return;
-      if (anchor && position === "after" && toolbar.previousSibling === anchor) return;
+  function isOwnMutation(mutation) {
+    const target = mutation.target;
+    if (target && target.nodeType === 1 && isOwnElement(target)) return true;
+    if (target && target.nodeType !== 1 && target.parentElement && isOwnElement(target.parentElement)) {
+      return true;
     }
-    removeButton(kind);
-    removeToolbar(kind);
-    toolbar = createToolbar(kind);
-    toolbar.appendChild(createButton(kind));
-    if (anchor && anchor.parentNode) {
-      if (position === "prepend") anchor.insertBefore(toolbar, anchor.firstChild);
-      else if (position === "before") anchor.parentNode.insertBefore(toolbar, anchor);
-      else anchor.parentNode.insertBefore(toolbar, anchor.nextSibling);
-    } else {
-      const target = container || contentRoot();
-      if (target) target.insertBefore(toolbar, target.firstChild);
-    }
-    return toolbar;
-  }
-
-  function clearFreeRltHiding() {
-    for (const el of document.querySelectorAll(".rt-hidden-free-rlt")) {
-      el.classList.remove("rt-hidden-free-rlt");
-    }
-  }
-
-  /* --------------------------- anchor finders --------------------------- */
-
-  function elementTextForMatch(el) {
-    if (!el) return "";
-    const alt = el.tagName === "IMG" ? String(el.getAttribute("alt") || "") : "";
-    const raw = typeof el.innerText === "string" && el.innerText.trim() ? el.innerText : el.textContent || "";
-    return `${raw} ${alt}`.replace(/\s+/g, " ").trim().toUpperCase();
-  }
-
-  function findFreeRltElement() {
-    const content = contentRoot();
-    const scopes = [];
-    if (content && content !== document.body) scopes.push(content);
-    if (document.body) scopes.push(document.body);
-    for (const scope of scopes) {
-      const isFreeRltText = (value) => value === "FREE RLT" || (value.includes("FREE RLT") && value.length <= 32);
-      const collect = (selector, keepAncestors) => {
-        const out = [];
-        for (const el of scope.querySelectorAll(selector)) {
-          if (el.closest("[data-rt-section-btn], .rt-section-toolbar, .rt-feature-popup-overlay, #rollertools-page")) continue;
-          const text = elementTextForMatch(el);
-          if (!text) continue;
-          // Match visible "FREE RLT" even if extra icon/alt text is present.
-          if (!isFreeRltText(text)) continue;
-          if (!keepAncestors) {
-            let hasSameChild = false;
-            for (const child of el.children) {
-              if (isFreeRltText(elementTextForMatch(child))) {
-                hasSameChild = true;
-                break;
-              }
-            }
-            if (hasSameChild) continue;
+    const added = mutation.addedNodes || [];
+    if (added.length > 0) {
+      let allOwn = true;
+      for (const node of added) {
+        if (node.nodeType === 1) {
+          if (!isOwnElement(node)) {
+            allOwn = false;
+            break;
           }
-          out.push(el);
-        }
-        return out;
-      };
-      // Prefer the actual clickable control (even if its text is in a child span)
-      // so our button becomes its sibling and hiding it hides the whole control.
-      let candidates = collect("button, a, [role='button']", true);
-      if (!candidates.length) candidates = collect("div, span, p, img", false);
-      if (!candidates.length) continue;
-      candidates.sort((a, b) => {
-        const ra = a.getBoundingClientRect();
-        const rb = b.getBoundingClientRect();
-        const aa = Math.max(1, ra.width) * Math.max(1, ra.height);
-        const ab = Math.max(1, rb.width) * Math.max(1, rb.height);
-        return aa - ab;
-      });
-      return candidates[0];
-    }
-    return null;
-  }
-
-  function findGameFallbackAnchor() {
-    const q = (selector) => document.querySelector(selector);
-    const main = q(".main-game");
-    if (main && main.parentElement) return { anchor: main, position: "before" };
-    const roomBlock = q(".right-block.room-block");
-    if (roomBlock) return { anchor: roomBlock, position: "prepend" };
-    const inner = q(".main-game-container");
-    if (inner) return { anchor: inner, position: "prepend" };
-    return null;
-  }
-
-  function minimalTextElements(scope, regexes) {
-    const matches = [];
-    for (const el of scope.querySelectorAll("*")) {
-      if (el.closest("[data-rt-section-btn], .rt-section-toolbar, .rt-feature-popup-overlay")) continue;
-      if (el.children.length > 3) continue;
-      const text = normalizeText(el);
-      if (!text || text.length > 60) continue;
-      if (!regexes.some((re) => re.test(text))) continue;
-      // Skip ancestors that contain another matching child.
-      let hasMatchingChild = false;
-      for (const child of el.children) {
-        const childText = normalizeText(child);
-        if (childText && childText.length <= 60 && regexes.some((re) => re.test(childText))) {
-          hasMatchingChild = true;
-          break;
-        }
-      }
-      if (!hasMatchingChild) matches.push(el);
-    }
-    return matches;
-  }
-
-  function commonRowForText(scope, regexes, minMatches = 2) {
-    const matches = minimalTextElements(scope, regexes);
-    if (!matches.length) return null;
-    let node = matches[0].parentElement;
-    while (node && node !== scope && node !== document.body) {
-      const inside = matches.filter((el) => node.contains(el));
-      if (inside.length >= minMatches) {
-        const distinct = new Set(
-          inside.map((el) => {
-            const text = normalizeText(el);
-            const re = regexes.find((r) => r.test(text));
-            return re ? String(re) : text;
-          })
-        );
-        if (distinct.size >= minMatches) return node;
-      }
-      node = node.parentElement;
-    }
-    return null;
-  }
-
-  function findStorageAnchor() {
-    const scope = contentRoot();
-    if (!scope) return null;
-    // Prefer RollerCoin's stable storage classes when present (search the
-    // whole document too in case .content is not the main content wrapper).
-    const q = (selector) => scope.querySelector(selector) || document.querySelector(selector);
-    const tabPanel = q(".inventory-tab-panel");
-    if (tabPanel && tabPanel.parentElement) return { anchor: tabPanel, position: "after" };
-    const inventoryPage = q(".inventory-page-container");
-    if (inventoryPage) return { anchor: inventoryPage, position: "prepend" };
-    const storageContainer = q(".storage-container");
-    if (storageContainer) return { anchor: storageContainer, position: "prepend" };
-    const regexes = [/^Parts\b/i, /^Miners\b/i, /^Racks\b/i, /^Other\b/i];
-    const row = commonRowForText(scope, regexes, 2);
-    if (row) return { anchor: row, position: "after" };
-    // Fallback: place near the Storage/Inventory heading or at the top of content.
-    const headings = minimalTextElements(scope, [/^Storage$/i, /^Inventory$/i]);
-    if (headings.length) {
-
-      let node = headings[0];
-      for (let depth = 0; depth < 4 && node.parentElement && node.parentElement !== scope; depth += 1) {
-        node = node.parentElement;
-      }
-      return { anchor: node, position: "after" };
-    }
-    return null;
-  }
-
-  function findLeagueAnchor() {
-    const scope = contentRoot();
-    if (!scope) return null;
-    // Prefer RollerCoin's stable league classes when present.
-    const wrapper = scope.querySelector(".leagues-wrapper") || document.querySelector(".leagues-wrapper");
-    if (wrapper) {
-      const carousel = wrapper.querySelector(".leagues-carousel-wrapper");
-      if (carousel && carousel.parentElement) return { anchor: carousel, position: "before" };
-      return { anchor: wrapper, position: "prepend" };
-    }
-    // Prefer the league cards row: the deepest container that holds at least
-    // two "Power goal" labels (one per league card).
-    const goalEls = minimalTextElements(scope, [/Power goal/i]);
-    if (goalEls.length >= 2) {
-      let node = goalEls[0].parentElement;
-      while (node && node !== scope && node !== document.body) {
-        const inside = goalEls.filter((el) => node.contains(el));
-        if (inside.length >= 2) {
-          let insertNode = node;
-          // Step out of swiper/carousel track wrappers so the toolbar isn't
-          // inserted inside a flex/absolute slide track.
-          while (insertNode.parentElement && insertNode.parentElement !== scope) {
-            const parent = insertNode.parentElement;
-            const cls = String(parent.className || "") + " " + String(insertNode.className || "");
-            if (/swiper|carousel|slider|track|slick/i.test(cls)) insertNode = parent;
-            else break;
+        } else {
+          const parent = node.parentElement;
+          if (!parent || !isOwnElement(parent)) {
+            allOwn = false;
+            break;
           }
-          return { anchor: insertNode, position: "before" };
         }
-        node = node.parentElement;
       }
+      if (allOwn) return true;
     }
-    const welcome = minimalTextElements(scope, [/WELCOME TO THE LEAGUES/i]);
-    if (welcome.length) {
-      let node = welcome[0];
-      for (let depth = 0; depth < 4 && node.parentElement && node.parentElement !== scope; depth += 1) {
-        node = node.parentElement;
-      }
-      return { anchor: node, position: "after" };
-    }
-    return null;
+    return false;
   }
 
-  /* ------------------------------ injection ----------------------------- */
+  /* --------------------------- feature ctx ------------------------------- */
 
-  function syncRoomButton(enabled) {
-    if (!enabled || currentRouteKind() !== "game" || hubActive() || !document.body) {
-      clearFreeRltHiding();
-      removeButton("room");
-      removeToolbar("room");
-      return;
-    }
-    // Fast path: button is already in place next to a hidden FREE RLT element.
-    const existing = findButton("room");
-    const hiddenFree = document.querySelector(".content .rt-hidden-free-rlt");
-    if (existing && hiddenFree && hiddenFree.parentNode === existing.parentNode) return;
-    if (existing && existing.closest(".rt-section-toolbar--game")) {
-      // Keep fallback visible until a FREE RLT button appears (then replace).
-      if (Date.now() - lastFallbackScan < 2000) return;
-      lastFallbackScan = Date.now();
-      const targetNow = findFreeRltElement();
-      if (!targetNow) return;
-    }
-
-    const target = findFreeRltElement();
-    if (target) {
-      // Remove fallback if the real FREE RLT button rendered later.
-      removeToolbar("room");
-      let btn = findButton("room");
-      // Clean old hidden markers before hiding this target.
-      for (const el of document.querySelectorAll(".rt-hidden-free-rlt")) {
-        if (el !== target) el.classList.remove("rt-hidden-free-rlt");
-      }
-      target.classList.add("rt-hidden-free-rlt");
-      if (!btn) btn = createButton("room");
-      if (target.parentNode && (btn.parentNode !== target.parentNode || btn.nextElementSibling !== target)) {
-        target.parentNode.insertBefore(btn, target);
-      }
-      return;
-    }
-
-    // No FREE RLT element found (e.g. markup changed): place a fallback button
-    // above the game room area so the Room Calculator is always reachable.
-    clearFreeRltHiding();
-    if (existing && !existing.closest(".rt-section-toolbar--game")) removeButton("room");
-    lastFallbackScan = Date.now();
-    const fallback = findGameFallbackAnchor();
-    if (fallback) placeToolbar("room", fallback.anchor, fallback.position);
-    else placeToolbar("room", null, "before", contentRoot());
-  }
-
-  function syncStorageButton(enabled) {
-    if (!enabled || currentRouteKind() !== "storage" || hubActive() || !document.body) {
-      removeButton("inventory");
-      removeToolbar("inventory");
-      return;
-    }
-    const existing = findButton("inventory");
-    if (existing && existing.isConnected) {
-      const toolbar = existing.closest(".rt-section-toolbar--storage");
-      if (toolbar && toolbar.isConnected) return;
-    }
-    const anchor = findStorageAnchor();
-    if (anchor) {
-      placeToolbar("inventory", anchor.anchor, anchor.position);
-      return;
-    }
-    // Storage content may still be loading; keep a fallback toolbar at the top.
-    if (!existing) placeToolbar("inventory", null, "before", contentRoot());
-  }
-
-  function syncLeagueButton(enabled) {
-    if (!enabled || currentRouteKind() !== "league" || hubActive() || !document.body) {
-      removeButton("league");
-      removeToolbar("league");
-      return;
-    }
-    const existing = findButton("league");
-    if (existing && existing.isConnected) {
-      const toolbar = existing.closest(".rt-section-toolbar--league");
-      if (toolbar && toolbar.isConnected) return;
-    }
-    const anchor = findLeagueAnchor();
-    if (anchor) {
-      placeToolbar("league", anchor.anchor, anchor.position);
-      return;
-    }
-    if (!existing) placeToolbar("league", null, "before", contentRoot());
-  }
-
-  function sync() {
-    if (!started) return;
-    if (hubActive()) {
-      clearFreeRltHiding();
-      removeButton("room");
-      removeToolbar("room");
-      removeButton("inventory");
-      removeToolbar("inventory");
-      removeButton("league");
-      removeToolbar("league");
-      closePopup();
-      return;
-    }
-    const route = currentRouteKind();
-    if (route !== "game") {
-      clearFreeRltHiding();
-      removeButton("room");
-      removeToolbar("room");
-    }
-    if (route !== "storage") {
-      removeButton("inventory");
-      removeToolbar("inventory");
-    }
-    if (route !== "league") {
-      removeButton("league");
-      removeToolbar("league");
-    }
-    syncRoomButton(settings.roomCalculatorButton && route === "game");
-    syncStorageButton(settings.inventoryStatsButton && route === "storage");
-    syncLeagueButton(settings.leagueInfoButton && route === "league");
-
-    // If the open popup's feature was disabled, close it.
-    if (popup && popup.setting && settings[popup.setting] === false) closePopup();
-  }
-
-  function scheduleSync(delay = 90) {
-    if (!started) return;
-    if (syncTimer) return;
-    syncTimer = setTimeout(() => {
-      syncTimer = null;
-      try {
-        sync();
-      } catch (error) {
-        console.warn("[Rollertools] page-buttons sync failed:", error);
-      }
-    }, delay);
-  }
-
-  /* ------------------------------- popups ------------------------------- */
-
-  function buildPopupCtx(host, panel, stateRef) {
+  function createFeatureContext(host, stateRef) {
     const storageListeners = new Set();
     const catalogListeners = new Set();
     const marketListeners = new Set();
+    const defaultState = {
+      apiBase: core && typeof core.normalizeApiBase === "function" ? core.normalizeApiBase(null) : "",
+      linkToken: "",
+      linkProfile: {},
+      linkStatus: {},
+      marketSettings: {
+        livePriceUpdates: true,
+        ratioBadges: true,
+        serverSort: true,
+        liveItemUpdates: true,
+      },
+      interfaceSettings: settings,
+    };
     const ctx = {
       root: host,
-      state: {
-        apiBase: core && typeof core.normalizeApiBase === "function" ? core.normalizeApiBase(null) : "",
-        linkToken: "",
-        linkProfile: {},
-        linkStatus: {},
-        marketSettings: {
-          livePriceUpdates: true,
-          ratioBadges: true,
-          serverSort: true,
-          liveItemUpdates: true,
-        },
-        interfaceSettings: settings,
-      },
+      state: defaultState,
       api,
       core,
       catalog,
@@ -532,205 +198,598 @@
     return { ctx, storageListeners, catalogListeners, marketListeners };
   }
 
-  function closePopup() {
-    if (!popup) return;
-    const current = popup;
-    popup = null;
-    current.unmounted = true;
+  function createMountState() {
+    return { unmounted: false, cleanups: [], unsubs: [] };
+  }
+
+  function mountFeature(featureId, host, panel, stateRef) {
+    const tab = tabs.getTab(featureId);
+    if (!tab || typeof tab.create !== "function") return null;
+    const built = createFeatureContext(host, stateRef);
+    let controller = null;
     try {
-      current.controller?.onDeactivate?.();
+      controller = tab.create(panel, built.ctx) || {};
+    } catch (error) {
+      console.error(`[Rollertools] feature "${featureId}" failed to mount:`, error);
+      controller = {};
+    }
+    return {
+      controller,
+      storageListeners: built.storageListeners,
+      catalogListeners: built.catalogListeners,
+      marketListeners: built.marketListeners,
+    };
+  }
+
+  function destroyFeature(state, controller) {
+    if (!state) return;
+    state.unmounted = true;
+    try {
+      controller?.onDeactivate?.();
     } catch (_error) {
       /* ignore */
     }
     try {
-      current.controller?.unmount?.();
+      controller?.unmount?.();
     } catch (_error) {
       /* ignore */
     }
-    for (const fn of current.cleanups.splice(0)) {
+    for (const fn of state.cleanups.splice(0)) {
       try {
         if (typeof fn === "function") fn();
       } catch (_error) {
         /* ignore */
       }
     }
-    for (const unsub of current.unsubs.splice(0)) {
+    for (const unsub of state.unsubs.splice(0)) {
       try {
         if (typeof unsub === "function") unsub();
       } catch (_error) {
         /* ignore */
       }
     }
+  }
+
+  function createEmbed({ featureId, rootEl, panelEl }) {
+    const state = createMountState();
+    const mounted = mountFeature(featureId, rootEl, panelEl, state);
+    if (!mounted) return null;
+    const embed = {
+      featureId,
+      rootEl,
+      panelEl,
+      state,
+      controller: mounted.controller,
+      storageListeners: mounted.storageListeners,
+      catalogListeners: mounted.catalogListeners,
+      marketListeners: mounted.marketListeners,
+    };
     try {
-      current.overlay.remove();
-    } catch (_error) {
-      /* ignore */
+      mounted.controller?.onActivate?.();
+    } catch (error) {
+      console.error(`[Rollertools] inline ${featureId} activate failed:`, error);
     }
+    return embed;
+  }
+
+  function destroyEmbed(embed, hostEl) {
+    if (!embed) return;
+    destroyFeature(embed.state, embed.controller);
     try {
-      document.removeEventListener("keydown", current.onKeydown, true);
+      (hostEl || embed.rootEl).remove();
     } catch (_error) {
       /* ignore */
     }
   }
 
-  function openPopup(kind) {
-    const meta = BUTTON_META[kind];
-    if (!meta) return;
-    const tab = tabs.getTab(meta.feature);
-    if (!tab || typeof tab.create !== "function") {
-      console.warn(`[Rollertools] popup feature "${meta.feature}" is not registered`);
+  function dispatchStorage(embed, changes) {
+    if (!embed) return;
+    try {
+      embed.controller?.onStorageChange?.(changes);
+    } catch (error) {
+      console.error("[Rollertools] storage handler failed:", error);
+    }
+    for (const fn of embed.storageListeners) {
+      try {
+        fn(changes);
+      } catch (_error) {
+        /* ignore */
+      }
+    }
+  }
+
+  function dispatchCatalog(embed) {
+    if (!embed) return;
+    try {
+      embed.controller?.onCatalogChange?.();
+    } catch (_error) {
+      /* ignore */
+    }
+    for (const fn of embed.catalogListeners) {
+      try {
+        fn();
+      } catch (_error) {
+        /* ignore */
+      }
+    }
+  }
+
+  function dispatchMarket(embed, event) {
+    if (!embed) return;
+    try {
+      embed.controller?.onMarketChange?.(event);
+    } catch (_error) {
+      /* ignore */
+    }
+    for (const fn of embed.marketListeners) {
+      try {
+        fn(event);
+      } catch (_error) {
+        /* ignore */
+      }
+    }
+  }
+
+  /* ---------------------------- FREE RLT hide ---------------------------- */
+
+  function findFreeRltElements() {
+    const found = new Set();
+    for (const el of document.querySelectorAll(FREE_RTL_SELECTORS)) {
+      if (!isOwnElement(el)) found.add(el);
+    }
+    for (const el of document.querySelectorAll(
+      ".settings-custom-btn, a.settings-custom-btn, button.settings-custom-btn"
+    )) {
+      if (isOwnElement(el)) continue;
+      const href = el.getAttribute("href") || "";
+      const text = (el.textContent || "").trim();
+      const img = el.querySelector("img");
+      const src = img ? img.getAttribute("src") || "" : "";
+      const alt = img ? img.getAttribute("alt") || "" : "";
+      const haystack = `${src} ${alt} ${text}`;
+      if (/free[\s_-]*rlt/i.test(haystack) || (/taskwall/i.test(href) && /free[\s_-]*rlt/i.test(haystack))) {
+        found.add(el);
+      }
+    }
+    for (const img of document.querySelectorAll(
+      'img[src*="free-rlt" i], img[alt*="FREE RLT" i], img[src*="free_rlt" i]'
+    )) {
+      if (isOwnElement(img)) continue;
+      const wrapper =
+        img.closest(
+          ".settings-custom-btn, .desk-free-rlt-sprite-wrapper, .mobile-free-rlt-sprite-wrapper, a, button"
+        ) || img.parentElement;
+      if (wrapper && !isOwnElement(wrapper)) found.add(wrapper);
+    }
+    return Array.from(found).filter((el) => el && el.isConnected);
+  }
+
+  function hideFreeRlt() {
+    const elements = findFreeRltElements();
+    for (const el of elements) el.classList.add("rt-hidden-free-rlt");
+    return elements;
+  }
+
+  function clearFreeRltHiding() {
+    for (const el of document.querySelectorAll(".rt-hidden-free-rlt")) {
+      el.classList.remove("rt-hidden-free-rlt");
+    }
+  }
+
+  /* ---------------------------- game room ------------------------------- */
+
+  function removeGameRoom() {
+    if (!gameRoomEmbed) return;
+    const current = gameRoomEmbed;
+    gameRoomEmbed = null;
+    destroyEmbed(current, current.host);
+  }
+
+  function findGameRoomAnchor() {
+    const mainGame = document.querySelector(".main-game");
+    if (mainGame && mainGame.parentNode) {
+      return { anchor: mainGame, parent: mainGame.parentNode, after: true };
+    }
+    const roomMenu = document.querySelector(".room-menu-container");
+    if (roomMenu && roomMenu.parentNode) {
+      return { anchor: roomMenu, parent: roomMenu.parentNode, after: true };
+    }
+    const container = document.querySelector(".main-game-row .main-game-container");
+    if (container) return { anchor: null, parent: container, after: false };
+    return null;
+  }
+
+  function ensureGameRoom(enabled) {
+    if (!enabled || hubActive() || !isGamePage()) {
+      clearFreeRltHiding();
+      removeGameRoom();
       return;
     }
-    closePopup();
+    // Replace RollerCoin's FREE RLT button(s): hide them and mount the
+    // interactive room planner directly on the page.
+    hideFreeRlt();
+    const anchorInfo = findGameRoomAnchor();
+    if (!anchorInfo) return;
 
-    const overlay = document.createElement("div");
-    overlay.className = "rt-feature-popup-overlay";
-    overlay.id = "rt-feature-popup-overlay";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", meta.popupTitle);
-
-    const shell = document.createElement("div");
-    shell.className = "rt-feature-popup-shell";
-
-    const bar = document.createElement("div");
-    bar.className = "rt-feature-popup-bar";
-    const title = document.createElement("span");
-    title.className = "rt-feature-popup-title";
-    title.textContent = meta.popupTitle;
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "rt-feature-popup-close";
-    closeBtn.setAttribute("aria-label", "Close popup");
-    closeBtn.textContent = "×";
-    closeBtn.addEventListener("click", (event) => {
-      event.preventDefault();
-      closePopup();
-    });
-    bar.append(title, closeBtn);
-
-    // Reuse the hub's #rollertools-page scope so hub CSS variables, .rt-panel
-    // and all feature styles apply inside the popup.
-    const host = document.createElement("div");
-    host.id = "rollertools-page";
-    host.className = "rt-feature-popup-host";
-
-    const panel = document.createElement("div");
-    panel.className = "rt-panel rt-feature-popup-panel";
-    host.appendChild(panel);
-    shell.append(bar, host);
-    overlay.appendChild(shell);
-
-    const stateRef = { unmounted: false, cleanups: [] };
-    const built = buildPopupCtx(host, panel, stateRef);
-    let controller = null;
-    try {
-      controller = tab.create(panel, built.ctx) || {};
-    } catch (error) {
-      console.error(`[Rollertools] popup "${kind}" failed to mount:`, error);
-      panel.replaceChildren(
-        ui.h("h2", { text: meta.popupTitle }),
-        ui.h("p", { class: "rt-inline-status is-error", text: `Could not open ${meta.popupTitle}: ${String((error && error.message) || error)}` })
-      );
-      controller = {};
-    }
-
-    const current = {
-      kind,
-      overlay,
-      controller,
-      setting: meta.setting,
-      unmounted: false,
-      cleanups: stateRef.cleanups,
-      unsubs: [],
-      storageListeners: built.storageListeners,
-      catalogListeners: built.catalogListeners,
-      marketListeners: built.marketListeners,
-      onKeydown: null,
-    };
-    popup = current;
-
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) closePopup();
-    });
-    current.onKeydown = (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closePopup();
+    if (gameRoomEmbed && gameRoomEmbed.host.isConnected) {
+      const { anchor, parent, after } = anchorInfo;
+      if (after && anchor && anchor.parentNode === parent) {
+        if (anchor.nextElementSibling !== gameRoomEmbed.host) {
+          parent.insertBefore(gameRoomEmbed.host, anchor.nextSibling);
+        }
+      } else if (parent && !parent.contains(gameRoomEmbed.host)) {
+        parent.insertBefore(gameRoomEmbed.host, parent.firstChild);
       }
-    };
-    document.addEventListener("keydown", current.onKeydown, true);
+      return;
+    }
+    removeGameRoom();
 
-    try {
-      const unsubStorage = api.onStorageChanged?.((changes) => {
-        if (current.unmounted) return;
-        try {
-          controller?.onStorageChange?.(changes);
-        } catch (error) {
-          console.error("[Rollertools] popup storage handler failed:", error);
-        }
-        for (const fn of built.storageListeners) {
-          try {
-            fn(changes);
-          } catch (_error) {
-            /* ignore */
-          }
-        }
-      });
-      if (typeof unsubStorage === "function") current.unsubs.push(unsubStorage);
-    } catch (_error) {
-      /* ignore */
-    }
-    try {
-      const unsubCatalog = catalog?.subscribe?.(() => {
-        if (current.unmounted) return;
-        try {
-          controller?.onCatalogChange?.();
-        } catch (_error) {
-          /* ignore */
-        }
-        for (const fn of built.catalogListeners) {
-          try {
-            fn();
-          } catch (_error) {
-            /* ignore */
-          }
-        }
-      });
-      if (typeof unsubCatalog === "function") current.unsubs.push(unsubCatalog);
-    } catch (_error) {
-      /* ignore */
-    }
-    try {
-      const unsubMarket = market?.subscribe?.((event) => {
-        if (current.unmounted) return;
-        try {
-          controller?.onMarketChange?.(event);
-        } catch (_error) {
-          /* ignore */
-        }
-        for (const fn of built.marketListeners) {
-          try {
-            fn(event);
-          } catch (_error) {
-            /* ignore */
-          }
-        }
-      });
-      if (typeof unsubMarket === "function") current.unsubs.push(unsubMarket);
-    } catch (_error) {
-      /* ignore */
-    }
+    const host = document.createElement("section");
+    host.className = "rt-inline-game-room";
+    host.setAttribute("data-rt-inline", "room");
+    const root = document.createElement("div");
+    root.id = "rollertools-page";
+    root.className = "rt-inline-page rt-inline-game-room-page";
+    const panel = document.createElement("div");
+    panel.className = "rt-panel rt-inline-game-room-panel";
+    root.appendChild(panel);
+    host.appendChild(root);
 
-    document.body.appendChild(overlay);
-    try {
-      controller?.onActivate?.();
-    } catch (error) {
-      console.error(`[Rollertools] popup "${kind}" activate failed:`, error);
+    const embed = createEmbed({ featureId: "room", rootEl: root, panelEl: panel });
+    if (!embed) return;
+    embed.host = host;
+    gameRoomEmbed = embed;
+
+    const { anchor, parent, after } = anchorInfo;
+    if (after && anchor && anchor.parentNode === parent) {
+      parent.insertBefore(host, anchor.nextSibling);
+    } else if (parent && after) {
+      parent.appendChild(host);
+    } else {
+      parent.insertBefore(host, parent.firstChild);
     }
   }
 
-  /* ------------------------------- lifecycle ---------------------------- */
+  /* --------------------------- inline league ----------------------------- */
+
+  function removeLeagueEmbed() {
+    if (!leagueEmbed) return;
+    const current = leagueEmbed;
+    leagueEmbed = null;
+    destroyEmbed(current, current.aside);
+  }
+
+  function ensureLeagueEmbed(enabled) {
+    if (!enabled || hubActive() || !isLeaguePage()) {
+      removeLeagueEmbed();
+      return;
+    }
+    if (leagueEmbed && leagueEmbed.aside.isConnected) return;
+    removeLeagueEmbed();
+    const aside = document.createElement("aside");
+    aside.className = "rt-inline-league-rail";
+    aside.setAttribute("data-rt-inline", "league");
+    const host = document.createElement("div");
+    host.id = "rollertools-page";
+    host.className = "rt-inline-page rt-inline-league-page";
+    const panel = document.createElement("div");
+    panel.className = "rt-panel rt-inline-league-panel";
+    host.appendChild(panel);
+    aside.appendChild(host);
+    document.body.appendChild(aside);
+
+    const embed = createEmbed({ featureId: "league", rootEl: host, panelEl: panel });
+    if (!embed) {
+      aside.remove();
+      return;
+    }
+    embed.aside = aside;
+    leagueEmbed = embed;
+  }
+
+  /* -------------------------- inventory stats ---------------------------- */
+
+  const STAT_DEFS = [
+    ["owned", "Owned items"],
+    ["power", "Raw power"],
+    ["bonus", "Total bonus"],
+    ["value", "Estimated value"],
+    ["duplicates", "Duplicates / mergeable"],
+  ];
+
+  function getCatalogMeta(itemType, itemId) {
+    if (!catalog) return null;
+    try {
+      const hit =
+        (typeof catalog.getItem === "function" && catalog.getItem(itemType, itemId)) ||
+        (typeof catalog.getById === "function" && catalog.getById(itemId, itemType));
+      if (hit) return hit;
+    } catch (_error) {
+      /* ignore */
+    }
+    return null;
+  }
+
+  function formatPower(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    if (typeof core.formatPowerPh === "function") return core.formatPowerPh(n);
+    return n === 0 ? "0 PH" : `${Number(n.toPrecision(4))} PH`;
+  }
+
+  function formatRlt(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    if (typeof core.formatRlt === "function") return core.formatRlt(n);
+    return `${Number(n.toPrecision(5))} RLT`;
+  }
+
+  function formatPercent(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "0%";
+    return `${Number(n.toFixed(2))}%`;
+  }
+
+  function setTextIfChanged(el, text) {
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
+  function clearInventoryStats() {
+    if (inventoryTimer) {
+      clearTimeout(inventoryTimer);
+      inventoryTimer = null;
+    }
+    inventoryStats = null;
+    for (const el of document.querySelectorAll(".rt-inline-inventory-stats")) el.remove();
+  }
+
+  function findInventoryAnchor() {
+    const panels = Array.from(document.querySelectorAll(".inventory-tab-panel"));
+    return panels.find(isVisible) || panels[0] || null;
+  }
+
+  function createStatCard(def) {
+    const card = document.createElement("div");
+    card.className = "rt-inline-stat-card";
+    const label = document.createElement("span");
+    label.className = "rt-inline-stat-label";
+    label.textContent = def[1];
+    const value = document.createElement("strong");
+    value.className = "rt-inline-stat-value";
+    value.textContent = "—";
+    const note = document.createElement("span");
+    note.className = "rt-inline-stat-note";
+    card.append(label, value, note);
+    return { card, value, note };
+  }
+
+  function ensureInventoryStats(enabled) {
+    if (!enabled || hubActive() || !isStoragePage()) {
+      clearInventoryStats();
+      return;
+    }
+    const anchor = findInventoryAnchor();
+    if (!anchor && !document.querySelector(".inventory-page-container, .storage-container")) {
+      clearInventoryStats();
+      return;
+    }
+    if (inventoryStats && inventoryStats.host.isConnected) {
+      // Keep the stats at the very top of the inventory panel (above tabs).
+      if (anchor && anchor.parentNode && inventoryStats.host.nextElementSibling !== anchor) {
+        anchor.parentNode.insertBefore(inventoryStats.host, anchor);
+      }
+      return;
+    }
+    clearInventoryStats();
+
+    const hostEl = document.createElement("section");
+    hostEl.className = "rt-inline-inventory-stats";
+    hostEl.setAttribute("data-rt-inline", "inventory");
+    const card = document.createElement("div");
+    card.className = "rt-inline-inv-card";
+    const head = document.createElement("div");
+    head.className = "rt-inline-inv-head";
+    const title = document.createElement("span");
+    title.className = "rt-inline-inv-title";
+    title.textContent = "Inventory stats";
+    const note = document.createElement("span");
+    note.className = "rt-inline-inv-note";
+    note.textContent = "Scanning page…";
+    head.append(title, note);
+    const grid = document.createElement("div");
+    grid.className = "rt-inline-inv-grid";
+    const cards = {};
+    for (const def of STAT_DEFS) {
+      const refs = createStatCard(def);
+      cards[def[0]] = refs;
+      grid.appendChild(refs.card);
+    }
+    card.append(head, grid);
+    hostEl.appendChild(card);
+
+    if (anchor && anchor.parentNode) {
+      anchor.parentNode.insertBefore(hostEl, anchor);
+    } else {
+      const container =
+        document.querySelector(".inventory-page-container, .storage-container") || contentRoot();
+      if (!container) return;
+      container.insertBefore(hostEl, container.firstChild);
+    }
+    inventoryStats = {
+      host: hostEl,
+      cards,
+      noteEl: note,
+      loading: false,
+      scanned: null,
+      manual: [],
+      manualLoaded: false,
+      pendingRescan: false,
+    };
+    scheduleInventoryStatsRefresh(0, { rescan: true });
+  }
+
+  async function refreshInventoryStats({ rescan = false } = {}) {
+    if (!inventoryStats || !inventoryStats.host.isConnected) return;
+    if (inventoryRefreshInFlight) {
+      inventoryRefreshPending = {
+        rescan: Boolean(rescan || (inventoryRefreshPending && inventoryRefreshPending.rescan)),
+      };
+      return;
+    }
+    inventoryRefreshInFlight = true;
+    try {
+      const scan = globalThis.RollertoolsInventoryScan;
+      const invLogic =
+        globalThis.RollertoolsFeatureLogic && globalThis.RollertoolsFeatureLogic.inventory;
+      if (!inventoryStats || !inventoryStats.host.isConnected) return;
+      if (rescan || !inventoryStats.scanned) {
+        inventoryStats.scanned =
+          scan && typeof scan.collectInventoryItems === "function"
+            ? scan.collectInventoryItems()
+            : [];
+      }
+      if (!inventoryStats.manualLoaded) {
+        let stored = {};
+        try {
+          stored = (await api.storageGet(["inventorySummary"])) || {};
+        } catch (_error) {
+          stored = {};
+        }
+        inventoryStats.manual = invLogic
+          ? invLogic.normalizeManualItems(stored.inventorySummary)
+          : [];
+        inventoryStats.manualLoaded = true;
+      }
+      const scanned = inventoryStats.scanned || [];
+      const manual = inventoryStats.manual || [];
+      const merged = invLogic ? invLogic.mergeInventoryEntries(scanned, manual) : [];
+      const items = merged.map((entry) => {
+        const meta = getCatalogMeta(entry.itemType, entry.itemId) || {};
+        return {
+          itemType: entry.itemType,
+          itemId: entry.itemId,
+          quantity: entry.quantity,
+          scannedQuantity: entry.scannedQuantity,
+          manualQuantity: entry.manualQuantity,
+          name: meta.name || entry.itemId,
+          level: meta.level !== undefined && meta.level !== null ? meta.level : 0,
+          rarity: meta.rarity || "Unknown",
+          rarityColor: meta.rarityColor || null,
+          power: meta.power !== undefined && meta.power !== null ? meta.power : null,
+          powerPh: meta.powerPh !== undefined && meta.powerPh !== null ? meta.powerPh : null,
+          bonusPercent:
+            meta.bonusPercent !== undefined && meta.bonusPercent !== null ? meta.bonusPercent : null,
+          imageUrl: meta.imageUrl || null,
+        };
+      });
+      const summary = invLogic
+        ? invLogic.computeInventorySummary(items, {
+            getAsk: (itemType, itemId) => {
+              try {
+                const ask =
+                  market && typeof market.getBestAsk === "function"
+                    ? market.getBestAsk(itemType, itemId)
+                    : null;
+                return ask && Number.isFinite(Number(ask.priceRlt)) ? Number(ask.priceRlt) : null;
+              } catch (_error) {
+                return null;
+              }
+            },
+          })
+        : null;
+      if (!inventoryStats || !inventoryStats.host.isConnected || !summary) return;
+      const cards = inventoryStats.cards;
+      const valueText =
+        summary.estimatedValueRlt !== null && summary.pricedItems > 0
+          ? formatRlt(summary.estimatedValueRlt)
+          : "—";
+      setTextIfChanged(cards.owned.value, String(summary.totalCount));
+      setTextIfChanged(
+        cards.owned.note,
+        `${summary.uniqueMiners} unique item${summary.uniqueMiners === 1 ? "" : "s"}`
+      );
+      setTextIfChanged(cards.power.value, formatPower(summary.totalPowerPh));
+      setTextIfChanged(cards.power.note, `${summary.totalCount} qty scanned`);
+      setTextIfChanged(cards.bonus.value, formatPercent(summary.totalBonusPercent));
+      setTextIfChanged(cards.bonus.note, `avg ${formatPercent(summary.averageBonusPercent)} per item`);
+      setTextIfChanged(cards.value.value, valueText);
+      setTextIfChanged(
+        cards.value.note,
+        `priced ${summary.pricedItems}/${summary.uniqueMiners} · ${summary.unpricedItems} unpriced`
+      );
+      setTextIfChanged(
+        cards.duplicates.value,
+        `${summary.duplicateGroupCount} group${summary.duplicateGroupCount === 1 ? "" : "s"}`
+      );
+      setTextIfChanged(
+        cards.duplicates.note,
+        `${summary.mergeableItemCount} mergeable · ${items.length} resolved cards`
+      );
+      setTextIfChanged(
+        inventoryStats.noteEl,
+        items.length
+          ? `Scanned ${items.length} inventory card${items.length === 1 ? "" : "s"} · live asks when available`
+          : "No catalog-resolved inventory cards visible on this tab yet"
+      );
+    } catch (error) {
+      console.warn("[Rollertools] inventory inline stats failed:", error);
+    } finally {
+      inventoryRefreshInFlight = false;
+      if (inventoryRefreshPending) {
+        const pending = inventoryRefreshPending;
+        inventoryRefreshPending = null;
+        scheduleInventoryStatsRefresh(120, pending);
+      }
+    }
+  }
+
+  function scheduleInventoryStatsRefresh(delay = 250, options = {}) {
+    if (!inventoryStats) return;
+    const rescan = Boolean(options && options.rescan);
+    if (rescan) inventoryStats.pendingRescan = true;
+    if (inventoryTimer) {
+      if (!rescan) return;
+      clearTimeout(inventoryTimer);
+      inventoryTimer = null;
+    }
+    inventoryTimer = setTimeout(() => {
+      inventoryTimer = null;
+      const doRescan = Boolean(inventoryStats && inventoryStats.pendingRescan);
+      if (inventoryStats) inventoryStats.pendingRescan = false;
+      refreshInventoryStats({ rescan: doRescan }).catch(() => {});
+    }, delay);
+  }
+
+  /* ------------------------------- sync ---------------------------------- */
+
+  function sync() {
+    if (!started) return;
+    if (hubActive()) {
+      clearFreeRltHiding();
+      removeGameRoom();
+      removeLeagueEmbed();
+      clearInventoryStats();
+      return;
+    }
+    const route = detectPageKind();
+    ensureGameRoom(Boolean(settings.roomCalculatorButton) && (route === "game" || isGamePage()));
+    ensureLeagueEmbed(Boolean(settings.leagueInfoButton) && (route === "league" || isLeaguePage()));
+    ensureInventoryStats(
+      Boolean(settings.inventoryStatsButton) && (route === "storage" || isStoragePage())
+    );
+  }
+
+  function scheduleSync(delay = 100) {
+    if (!started || syncTimer) return;
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      try {
+        sync();
+      } catch (error) {
+        console.warn("[Rollertools] page integration sync failed:", error);
+      }
+    }, delay);
+  }
 
   async function loadSettings() {
     try {
@@ -739,20 +798,25 @@
     } catch (_error) {
       settings = logic.normalizeInterfaceSettings(null);
     }
-    if (!started) return;
-    sync();
+    if (started) sync();
   }
 
   function handleStorageChange(changes) {
-    if (!changes || !changes.interfaceSettings) return;
-    settings = logic.normalizeInterfaceSettings(changes.interfaceSettings.newValue);
-    sync();
+    if (changes && changes.interfaceSettings) {
+      settings = logic.normalizeInterfaceSettings(changes.interfaceSettings.newValue);
+      sync();
+    }
+    if (changes && changes.inventorySummary) {
+      if (inventoryStats) inventoryStats.manualLoaded = false;
+      scheduleInventoryStatsRefresh(120, { rescan: false });
+    }
+    if (gameRoomEmbed) dispatchStorage(gameRoomEmbed, changes);
+    if (leagueEmbed) dispatchStorage(leagueEmbed, changes);
   }
 
   function handleRouteChange() {
     if (location.href === lastHref) return;
     lastHref = location.href;
-    closePopup();
     scheduleSync(40);
   }
 
@@ -763,6 +827,27 @@
     loadSettings();
     try {
       const unsub = api.onStorageChanged?.(handleStorageChange);
+      if (typeof unsub === "function") cleanups.push(unsub);
+    } catch (_error) {
+      /* ignore */
+    }
+    try {
+      const unsub = catalog?.subscribe?.(() => {
+        scheduleSync(80);
+        scheduleInventoryStatsRefresh(220, { rescan: false });
+        if (gameRoomEmbed) dispatchCatalog(gameRoomEmbed);
+        if (leagueEmbed) dispatchCatalog(leagueEmbed);
+      });
+      if (typeof unsub === "function") cleanups.push(unsub);
+    } catch (_error) {
+      /* ignore */
+    }
+    try {
+      const unsub = market?.subscribe?.((event) => {
+        scheduleInventoryStatsRefresh(500, { rescan: false });
+        if (gameRoomEmbed) dispatchMarket(gameRoomEmbed, event);
+        if (leagueEmbed) dispatchMarket(leagueEmbed, event);
+      });
       if (typeof unsub === "function") cleanups.push(unsub);
     } catch (_error) {
       /* ignore */
@@ -778,9 +863,19 @@
     }
     routeTimer = setInterval(handleRouteChange, 500);
     mainTimer = setInterval(() => scheduleSync(0), 1500);
-
     if (document.body) {
-      observer = new MutationObserver(() => scheduleSync(120));
+      observer = new MutationObserver((mutations) => {
+        let relevant = false;
+        for (const mutation of mutations) {
+          if (!isOwnMutation(mutation)) {
+            relevant = true;
+            break;
+          }
+        }
+        if (!relevant) return;
+        scheduleSync(140);
+        if (inventoryStats) scheduleInventoryStatsRefresh(320, { rescan: true });
+      });
       observer.observe(document.body, { childList: true, subtree: true });
     }
     document.addEventListener("visibilitychange", () => {

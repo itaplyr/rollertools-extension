@@ -145,6 +145,52 @@
     return findPartComponents(items, rarity)[0] || null;
   }
 
+  /**
+   * Sum the cheapest `quantity` listings from a mutation-component order book.
+   * `levels` is the decoded RollerCoin book ([{price (micro-RLT), qty}, ...]).
+   * Sorts defensively and walks levels from cheapest upward until the requested
+   * quantity is filled. Returns { ok, complete, need, filled, missing,
+   * costRlt, costMicro, averageRlt, usedLevels }.
+   */
+  function cheapestPartsCost(levels, quantity) {
+    const need = Math.ceil(Number(quantity));
+    if (!Number.isFinite(need) || need <= 0) {
+      return { ok: false, complete: false, need: 0, filled: 0, missing: 0, costRlt: null, costMicro: null, averageRlt: null, usedLevels: 0 };
+    }
+    const sorted = (Array.isArray(levels) ? levels : [])
+      .map((level) => ({
+        price: Number(level && (level.price !== undefined ? level.price : level.priceMicro)),
+        qty: Math.floor(Number(level && level.qty)),
+      }))
+      .filter((l) => Number.isFinite(l.price) && l.price >= 0 && Number.isFinite(l.qty) && l.qty > 0)
+      .sort((a, b) => a.price - b.price);
+    let remaining = need;
+    let filled = 0;
+    let costMicro = 0;
+    let usedLevels = 0;
+    for (const level of sorted) {
+      if (remaining <= 0) break;
+      const take = Math.min(remaining, level.qty);
+      costMicro += level.price * take;
+      filled += take;
+      remaining -= take;
+      usedLevels += 1;
+    }
+    const complete = remaining <= 0;
+    const costRlt = filled > 0 ? costMicro / 1000000 : null;
+    return {
+      ok: filled > 0,
+      complete,
+      need,
+      filled,
+      missing: Math.max(0, remaining),
+      costRlt,
+      costMicro: filled > 0 ? costMicro : null,
+      averageRlt: filled > 0 ? costMicro / (filled * 1000000) : null,
+      usedLevels,
+    };
+  }
+
   /* ------------------------------ Recipe -------------------------------- */
 
   function normalizeRecipeRow(row, rarity) {
@@ -237,6 +283,7 @@
     const recipe = normalizeRecipe(options.recipe);
     const discountPercent = normalizeDiscount(options.discountPercent);
     const discountFactor = 1 - discountPercent / 100;
+    const partCostFor = typeof options.partCostFor === "function" ? options.partCostFor : null;
 
     let list = Array.isArray(variants) ? variants : [];
     if (!Array.isArray(variants) && variants && Array.isArray(variants.levels)) list = variants.levels;
@@ -291,7 +338,33 @@
       const partPriceRlt = recipeRow ? recipeRow.partPriceRlt : 0;
       const mergeFeeGross = recipeRow ? recipeRow.mergeFeeRlt : 0;
 
-      const partCost = parts * partPriceRlt;
+      let partCost = parts * partPriceRlt;
+      let partCostLive = false;
+      let partCostMeta = null;
+      if (partCostFor) {
+        try {
+          const supplied = partCostFor({
+            rarity,
+            partRarity: recipeRow ? recipeRow.partRarity : null,
+            parts,
+            recipeRow,
+            variant,
+          });
+          if (supplied && typeof supplied === "object") {
+            const costNumber = Number(supplied.costRlt);
+            if (Number.isFinite(costNumber) && costNumber >= 0) {
+              partCost = costNumber;
+              partCostLive = true;
+            }
+            partCostMeta = supplied;
+          } else if (supplied !== null && supplied !== undefined && Number.isFinite(Number(supplied)) && Number(supplied) >= 0) {
+            partCost = Number(supplied);
+            partCostLive = true;
+          }
+        } catch (_error) {
+          /* fall back to manual part price */
+        }
+      }
       const mergeFee = mergeFeeGross * discountFactor;
       const totalCost = partCost + mergeFee;
       cumulativeCost += totalCost;
@@ -318,6 +391,8 @@
           ? { partRarity: recipeRow.partRarity, parts, partPriceRlt, mergeFeeRlt: mergeFeeGross }
           : null,
         partCost,
+        partCostLive,
+        partCostMeta,
         mergeFee,
         mergeFeeGross,
         totalCost,
@@ -403,6 +478,7 @@
     groupMiners,
     findPartComponents,
     findPartComponent,
+    cheapestPartsCost,
     normalizeRecipeRow,
     normalizeRecipe,
     normalizeDiscount,

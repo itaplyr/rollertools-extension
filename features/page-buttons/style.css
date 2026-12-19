@@ -1,154 +1,213 @@
-/* Injected section buttons + feature popups (host page + popup styles). */
+/* Inline page integrations (no buttons / popups). */
 
 .rt-hidden-free-rlt {
   display: none !important;
 }
 
-.rt-section-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 0;
+/* ------------------------- Inline game room ---------------------------- */
+
+.rt-inline-game-room {
+  width: 100%;
+  margin: 16px 0 24px;
 }
 
-.rt-section-toolbar--league {
-  margin: 8px 0 12px;
+.rt-inline-game-room-page {
+  padding: 12px 14px;
+  border: 1px solid #514e72;
+  border-radius: 12px;
+  background: #181928;
+  box-shadow: 0 2px 0 #11121d;
 }
 
-.rt-section-toolbar--storage {
-  margin: 8px 0 12px;
+#rollertools-page.rt-inline-game-room-page .rt-panel {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-.rt-section-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 34px;
-  padding: 7px 16px;
-  border: 1px solid rgba(3, 225, 228, 0.55);
-  border-radius: 8px;
-  background: linear-gradient(180deg, #19f4f6 0%, #03c9cc 55%, #02aeb1 100%);
-  box-shadow: 0 3px 0 #0b6e70, 0 0 14px rgba(3, 225, 228, 0.28);
-  color: #1a2030;
-  font-family: Montserrat, Roboto, Arial, sans-serif;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  text-transform: uppercase;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: filter 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
+#rollertools-page.rt-inline-game-room-page .rt-room-int__title h2 {
+  font-size: 19px;
 }
 
-.rt-section-btn:hover {
-  filter: brightness(1.08);
-  box-shadow: 0 3px 0 #0b6e70, 0 0 20px rgba(3, 225, 228, 0.45);
+#rollertools-page.rt-inline-game-room-page .rt-room-int__title .rt-note {
+  font-size: 11px;
 }
 
-.rt-section-btn:active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 #0b6e70;
-}
+/* ---------------------- Inline league stats rail ------------------------ */
 
-.rt-section-btn:focus-visible {
-  outline: 2px solid #ffdc00;
-  outline-offset: 2px;
-}
-
-/* ------------------------------ Popup ---------------------------------- */
-
-.rt-feature-popup-overlay {
+.rt-inline-league-rail {
   position: fixed;
-  inset: 0;
-  z-index: 2147483000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px 16px;
-  background: rgba(12, 13, 24, 0.78);
-  backdrop-filter: blur(2px);
+  top: 88px;
+  right: 12px;
+  z-index: 950;
+  width: min(390px, 30vw);
+  max-height: calc(100vh - 104px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  border: 1px solid #514e72;
+  border-radius: 12px;
+  background: #181928;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.58);
+  color: #ffffff;
 }
 
-.rt-feature-popup-shell {
+.rt-inline-league-rail::-webkit-scrollbar {
+  width: 8px;
+}
+
+.rt-inline-league-rail::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #514e72;
+}
+
+#rollertools-page.rt-inline-page {
+  background: transparent;
+  text-align: left;
+}
+
+#rollertools-page.rt-inline-league-page .rt-panel {
+  padding: 14px;
+  border: none;
+  border-radius: 0;
+  background: #181928;
+  box-shadow: none;
+}
+
+#rollertools-page.rt-inline-league-page .rt-panel h2 {
+  font-size: 19px;
+}
+
+#rollertools-page.rt-inline-league-page .rt-panel h3 {
+  margin: 12px 0 6px;
+  font-size: 14px;
+}
+
+#rollertools-page.rt-inline-league-page .rt-panel__head {
+  margin-bottom: 10px;
+}
+
+#rollertools-page.rt-inline-league-page .rt-status-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#rollertools-page.rt-inline-league-page .rt-status-card {
+  padding: 8px 10px;
+}
+
+#rollertools-page.rt-inline-league-page .rt-league-section {
+  overflow-x: auto;
+  max-width: 100%;
+  padding-top: 10px;
+  margin-top: 10px;
+}
+
+#rollertools-page.rt-inline-league-page table {
+  font-size: 11px;
+}
+
+#rollertools-page.rt-inline-league-page .rt-note,
+#rollertools-page.rt-inline-league-page .rt-panel__sub {
+  font-size: 11.5px;
+}
+
+/* ---------------------- Inline inventory stats bar ----------------------- */
+
+.rt-inline-inventory-stats {
+  margin: 0 0 14px;
+  width: 100%;
+}
+
+.rt-inline-inv-card {
+  padding: 10px 12px;
+  border: 1px solid #514e72;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #2f3045 0%, #26273c 100%);
+  box-shadow: 0 4px 0 #13131f, inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+  font-family: Montserrat, Roboto, Arial, sans-serif;
+}
+
+.rt-inline-inv-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.rt-inline-inv-title {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rt-inline-inv-note {
+  color: #c3b0d0;
+  font-size: 10.5px;
+}
+
+.rt-inline-inv-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rt-inline-stat-card {
   display: flex;
   flex-direction: column;
-  width: min(1180px, 96vw);
-  max-height: 90vh;
-  border: 1px solid #514e72;
-  border-radius: 14px;
-  background: #181928;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
-  overflow: hidden;
-}
-
-.rt-feature-popup-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex: none;
-  padding: 12px 16px;
-  border-bottom: 1px solid #3c3a57;
-  background: linear-gradient(180deg, #2b2c42 0%, #202133 100%);
-}
-
-.rt-feature-popup-title {
-  color: #ffffff;
-  font-family: Montserrat, "Trebuchet MS", sans-serif;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-.rt-feature-popup-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
   border: 1px solid #514e72;
   border-radius: 8px;
   background: #26273c;
-  color: #c3b0d0;
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
 }
 
-.rt-feature-popup-close:hover {
-  border-color: #03e1e4;
+.rt-inline-stat-label {
+  color: #938eba;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.rt-inline-stat-value {
   color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-#rollertools-page.rt-feature-popup-host {
-  width: 100%;
-  max-height: calc(90vh - 56px);
-  overflow: auto;
-  padding: 16px;
-  background: #181928;
+.rt-inline-stat-note {
+  color: #c3b0d0;
+  font-size: 10px;
+  line-height: 1.3;
 }
 
-#rollertools-page .rt-feature-popup-panel {
-  box-shadow: none;
-  border-width: 1px;
-}
-
-@media (max-width: 640px) {
-  .rt-feature-popup-overlay {
-    padding: 10px;
+@media (max-width: 1300px) {
+  .rt-inline-league-rail {
+    width: 330px;
   }
-
-  .rt-feature-popup-shell {
-    width: 100%;
-    max-height: 94vh;
+  .rt-inline-inv-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
 
-  #rollertools-page.rt-feature-popup-host {
-    padding: 10px;
-    max-height: calc(94vh - 52px);
+@media (max-width: 720px) {
+  .rt-inline-inv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rt-inline-league-rail {
+    display: none;
   }
 }
