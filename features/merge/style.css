@@ -1,0 +1,171 @@
+/* Merge calculator styles, scoped under #rollertools-page. */
+
+#rollertools-page .rt-merge-note {
+  margin: 0 0 14px;
+}
+
+#rollertools-page .rt-merge-note strong {
+  color: var(--rt-cyan-light);
+}
+
+#rollertools-page .rt-merge-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+#rollertools-page .rt-merge-table-wrap {
+  margin: 0 0 14px;
+  overflow-x: auto;
+  border: 1px solid var(--rt-border);
+  border-radius: 10px;
+  background: var(--rt-panel-2);
+  -webkit-overflow-scrolling: touch;
+}
+
+#rollertools-page .rt-merge-table {
+  width: 100%;
+  min-width: 1040px;
+  border-collapse: collapse;
+  color: var(--rt-text);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+#rollertools-page .rt-merge-recipe-table {
+  min-width: 820px;
+}
+
+#rollertools-page .rt-merge-table th,
+#rollertools-page .rt-merge-table td {
+  padding: 7px 9px;
+  border-bottom: 1px solid #3c3a57;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+#rollertools-page .rt-merge-table th {
+  background: var(--rt-panel-3);
+  color: var(--rt-cyan-light);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+#rollertools-page .rt-merge-table tbody tr:nth-child(even) {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+#rollertools-page .rt-merge-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+#rollertools-page .rt-merge-table tbody tr.is-recommended {
+  background: rgba(43, 214, 0, 0.11);
+}
+
+#rollertools-page .rt-merge-table tbody tr.is-recommended td:first-child {
+  box-shadow: inset 3px 0 var(--rt-green);
+}
+
+#rollertools-page .rt-merge-level {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+#rollertools-page .rt-merge-table .rt-pill {
+  min-height: 22px;
+  padding: 1px 8px;
+  font-size: 11px;
+}
+
+#rollertools-page .rt-merge-table .rt-badge {
+  min-height: 20px;
+  padding: 1px 6px;
+  font-size: 10px;
+}
+
+#rollertools-page .rt-merge-recipe-table td input,
+#rollertools-page .rt-merge-recipe-table td select {
+  width: 100%;
+  min-width: 88px;
+  min-height: 32px;
+  padding: 4px 7px;
+  border: 1px solid var(--rt-border-2);
+  border-radius: 6px;
+  background: var(--rt-panel-3);
+  color: #ffffff;
+  font-family: var(--rt-font-body);
+  font-size: 12.5px;
+  line-height: 1.3;
+  box-shadow: inset 0 2px rgba(0, 0, 0, 0.25);
+}
+
+#rollertools-page .rt-merge-recipe-table td input:focus,
+#rollertools-page .rt-merge-recipe-table td select:focus {
+  border-color: var(--rt-cyan);
+}
+
+#rollertools-page .rt-merge-recipe-table td select {
+  cursor: pointer;
+}
+
+#rollertools-page .rt-merge-recipe-table td input[type="number"] {
+  min-width: 80px;
+}
+
+#rollertools-page .rt-merge-live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 220px;
+}
+
+#rollertools-page .rt-merge-live-hint {
+  margin: 0;
+  max-width: 230px;
+  white-space: normal;
+  font-size: 11.5px;
+}
+
+#rollertools-page .rt-btn--small {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+  box-shadow: 0 3px var(--rt-panel-3);
+  transform: translateY(-2px);
+}
+
+#rollertools-page .rt-btn--small:active {
+  box-shadow: 0 1px var(--rt-panel-3);
+}
+
+#rollertools-page .rt-merge-discount {
+  max-width: 240px;
+  margin: 12px 0 14px;
+}
+
+#rollertools-page .rt-merge-actions {
+  margin-top: 12px;
+}
+
+#rollertools-page .rt-merge-empty {
+  margin: 0;
+  padding: 12px 14px;
+}
+
+@media (max-width: 640px) {
+  #rollertools-page .rt-merge-actions .rt-btn {
+    flex: 1 1 auto;
+  }
+
+  #rollertools-page .rt-merge-discount {
+    max-width: none;
+  }
+}

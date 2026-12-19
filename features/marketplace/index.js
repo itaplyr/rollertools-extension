@@ -197,6 +197,18 @@
     return Object.keys(out).length > 0 ? out : null;
   }
 
+  /* --------------------------- ROI feature hook ------------------------- */
+
+  function callRoiHook(name, ...args) {
+    const roi = globalThis.RollertoolsMarketplaceRoi;
+    if (!roi || typeof roi[name] !== "function") return;
+    try {
+      roi[name](...args);
+    } catch (error) {
+      console.warn(`[Rollertools] marketplace ROI hook "${name}" failed:`, error);
+    }
+  }
+
   /* --------------------------- Badge rendering -------------------------- */
 
   function buildRatioBox({ priceRlt, ratios, meta, live, source, variant }) {
@@ -251,10 +263,12 @@
       const old = host.querySelector(":scope > .rt-ratio-badges");
       if (old) old.remove();
       card.removeAttribute("data-rt-sig");
+      callRoiHook("clearCard", card);
       return;
     }
     let box = host.querySelector(":scope > .rt-ratio-badges");
     if (box && card.getAttribute("data-rt-sig") === signature && box.dataset.variant === (variant || "market")) {
+      callRoiHook("enhanceBox", card, box, opts);
       return;
     }
     const next = buildRatioBox({ priceRlt, ratios, meta, live, source, variant });
@@ -262,6 +276,7 @@
     if (box) box.replaceWith(next);
     else host.appendChild(next);
     card.setAttribute("data-rt-sig", signature);
+    callRoiHook("enhanceBox", card, next, opts);
   }
 
   /* -------------------------- RollerCoin cards -------------------------- */
@@ -1565,6 +1580,7 @@
       ) {
         removeInjectedLiveCards();
       }
+      callRoiHook("onRefresh", { cards: [], rollertoolsActive: true });
       return;
     }
     const cards = queryMarketCards();
@@ -1586,6 +1602,7 @@
       removeInjectedLiveCards();
     }
     ensureNativeSortOptions();
+    callRoiHook("onRefresh", { cards, rollertoolsActive: false });
   }
 
   function startObserver() {
@@ -1632,6 +1649,15 @@
     activateServerSort,
     deactivateServerSort,
     getSortState: () => ({ ...sortState, miners: undefined }),
+    getSettings: () => ({ ...marketSettings }),
+    extractIdentity,
+    resolveMeta,
+    getCardMeta: (card) => {
+      if (!card) return null;
+      const info = builtCardInfo.get(card) || null;
+      const identity = extractIdentity(card);
+      return mergeMeta(identity ? resolveMeta(identity) : null, info && info.meta);
+    },
   };
 
   if (document.readyState === "loading") {

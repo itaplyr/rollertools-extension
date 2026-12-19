@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Rollertools",
-  "version": "0.6.2",
-  "description": "Rollercoin sidebar layout, live RLT/PH & RLT/% market badges, best-miner sorting and Rollergods account linking.",
+  "version": "0.7.0",
+  "description": "RollerCoin sidebar layout, live market ratios, marketplace tools, calculators and Rollergods account linking.",
   "minimum_chrome_version": "121",
   "browser_specific_settings": {
     "gecko": {
@@ -62,19 +62,41 @@
       ],
       "js": [
         "lib/core.js",
+        "lib/ui.js",
         "lib/catalog.js",
         "lib/session.js",
         "lib/market.js",
         "lib/api.js",
         "lib/verify.js",
         "lib/connect-popup.js",
-        "marketplace.js",
-        "page/rollertools.js",
+        "lib/tabs.js",
+        "page/tabs/account.js",
+        "page/tabs/sidebar.js",
+        "page/tabs/settings.js",
+        "page/app.js",
+        "features/marketplace/index.js",
+        "features/marketplace/ratio.js",
+        "features/merge/logic.js",
+        "features/merge/index.js",
+        "features/league/logic.js",
+        "features/league/index.js",
+        "features/events/logic.js",
+        "features/events/index.js",
+        "features/inventory/logic.js",
+        "features/inventory/index.js",
+        "features/room/logic.js",
+        "features/room/index.js",
         "content.js"
       ],
       "css": [
         "content.css",
-        "page/rollertools.css"
+        "page/rollertools.css",
+        "features/merge/style.css",
+        "features/league/style.css",
+        "features/events/style.css",
+        "features/inventory/style.css",
+        "features/room/style.css",
+        "features/marketplace/style.css"
       ],
       "run_at": "document_start"
     }
