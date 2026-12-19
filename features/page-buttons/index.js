@@ -74,7 +74,12 @@
   }
 
   function currentRouteKind() {
-    return logic.routeKind(location.pathname, location.hash);
+    const pathKind = logic.routeKind(location.pathname, location.hash);
+    if (pathKind === "hub") return "hub";
+    if (document.querySelector(".inventory-tab-panel, .inventory-page-container, .storage-container")) return "storage";
+    if (document.querySelector(".leagues-wrapper, .leagues-carousel-wrapper")) return "league";
+    if (document.querySelector(".main-game, .main-game-container")) return "game";
+    return pathKind;
   }
 
   function normalizeText(el) {
@@ -169,29 +174,33 @@
     if (content && content !== document.body) scopes.push(content);
     if (document.body) scopes.push(document.body);
     for (const scope of scopes) {
-      const collect = (selector) => {
+      const isFreeRltText = (value) => value === "FREE RLT" || (value.includes("FREE RLT") && value.length <= 32);
+      const collect = (selector, keepAncestors) => {
         const out = [];
         for (const el of scope.querySelectorAll(selector)) {
           if (el.closest("[data-rt-section-btn], .rt-section-toolbar, .rt-feature-popup-overlay, #rollertools-page")) continue;
           const text = elementTextForMatch(el);
           if (!text) continue;
-          const isFreeRlt = (value) => value === "FREE RLT" || (value.includes("FREE RLT") && value.length <= 32);
           // Match visible "FREE RLT" even if extra icon/alt text is present.
-          if (!isFreeRlt(text)) continue;
-          let hasSameChild = false;
-          for (const child of el.children) {
-            if (isFreeRlt(elementTextForMatch(child))) {
-              hasSameChild = true;
-              break;
+          if (!isFreeRltText(text)) continue;
+          if (!keepAncestors) {
+            let hasSameChild = false;
+            for (const child of el.children) {
+              if (isFreeRltText(elementTextForMatch(child))) {
+                hasSameChild = true;
+                break;
+              }
             }
+            if (hasSameChild) continue;
           }
-          if (!hasSameChild) out.push(el);
+          out.push(el);
         }
         return out;
       };
-      // Prefer the clickable control so our button is inserted as a sibling.
-      let candidates = collect("button, a, [role='button']");
-      if (!candidates.length) candidates = collect("div, span, p, img");
+      // Prefer the actual clickable control (even if its text is in a child span)
+      // so our button becomes its sibling and hiding it hides the whole control.
+      let candidates = collect("button, a, [role='button']", true);
+      if (!candidates.length) candidates = collect("div, span, p, img", false);
       if (!candidates.length) continue;
       candidates.sort((a, b) => {
         const ra = a.getBoundingClientRect();
@@ -206,13 +215,12 @@
   }
 
   function findGameFallbackAnchor() {
-    const content = contentRoot();
-    if (!content) return null;
-    const main = content.querySelector(".main-game");
+    const q = (selector) => document.querySelector(selector);
+    const main = q(".main-game");
     if (main && main.parentElement) return { anchor: main, position: "before" };
-    const roomBlock = content.querySelector(".right-block.room-block");
+    const roomBlock = q(".right-block.room-block");
     if (roomBlock) return { anchor: roomBlock, position: "prepend" };
-    const inner = content.querySelector(".main-game-container");
+    const inner = q(".main-game-container");
     if (inner) return { anchor: inner, position: "prepend" };
     return null;
   }
@@ -263,12 +271,14 @@
   function findStorageAnchor() {
     const scope = contentRoot();
     if (!scope) return null;
-    // Prefer RollerCoin's stable storage classes when present.
-    const tabPanel = scope.querySelector(".inventory-tab-panel");
+    // Prefer RollerCoin's stable storage classes when present (search the
+    // whole document too in case .content is not the main content wrapper).
+    const q = (selector) => scope.querySelector(selector) || document.querySelector(selector);
+    const tabPanel = q(".inventory-tab-panel");
     if (tabPanel && tabPanel.parentElement) return { anchor: tabPanel, position: "after" };
-    const inventoryPage = scope.querySelector(".inventory-page-container");
+    const inventoryPage = q(".inventory-page-container");
     if (inventoryPage) return { anchor: inventoryPage, position: "prepend" };
-    const storageContainer = scope.querySelector(".storage-container");
+    const storageContainer = q(".storage-container");
     if (storageContainer) return { anchor: storageContainer, position: "prepend" };
     const regexes = [/^Parts\b/i, /^Miners\b/i, /^Racks\b/i, /^Other\b/i];
     const row = commonRowForText(scope, regexes, 2);
@@ -290,7 +300,7 @@
     const scope = contentRoot();
     if (!scope) return null;
     // Prefer RollerCoin's stable league classes when present.
-    const wrapper = scope.querySelector(".leagues-wrapper");
+    const wrapper = scope.querySelector(".leagues-wrapper") || document.querySelector(".leagues-wrapper");
     if (wrapper) {
       const carousel = wrapper.querySelector(".leagues-carousel-wrapper");
       if (carousel && carousel.parentElement) return { anchor: carousel, position: "before" };
@@ -332,7 +342,7 @@
   /* ------------------------------ injection ----------------------------- */
 
   function syncRoomButton(enabled) {
-    if (!enabled || currentRouteKind() !== "game" || hubActive() || !document.querySelector(".content")) {
+    if (!enabled || currentRouteKind() !== "game" || hubActive() || !document.body) {
       clearFreeRltHiding();
       removeButton("room");
       removeToolbar("room");
@@ -378,16 +388,15 @@
   }
 
   function syncStorageButton(enabled) {
-    if (!enabled || currentRouteKind() !== "storage" || hubActive() || !document.querySelector(".content")) {
+    if (!enabled || currentRouteKind() !== "storage" || hubActive() || !document.body) {
       removeButton("inventory");
       removeToolbar("inventory");
       return;
     }
     const existing = findButton("inventory");
-    if (existing && existing.closest(".rt-section-toolbar--storage")) {
-      // Re-validate only if the toolbar disappeared from the content tree.
+    if (existing && existing.isConnected) {
       const toolbar = existing.closest(".rt-section-toolbar--storage");
-      if (toolbar && document.querySelector(".content")?.contains(toolbar)) return;
+      if (toolbar && toolbar.isConnected) return;
     }
     const anchor = findStorageAnchor();
     if (anchor) {
@@ -399,15 +408,15 @@
   }
 
   function syncLeagueButton(enabled) {
-    if (!enabled || currentRouteKind() !== "league" || hubActive() || !document.querySelector(".content")) {
+    if (!enabled || currentRouteKind() !== "league" || hubActive() || !document.body) {
       removeButton("league");
       removeToolbar("league");
       return;
     }
     const existing = findButton("league");
-    if (existing && existing.closest(".rt-section-toolbar--league")) {
+    if (existing && existing.isConnected) {
       const toolbar = existing.closest(".rt-section-toolbar--league");
-      if (toolbar && document.querySelector(".content")?.contains(toolbar)) return;
+      if (toolbar && toolbar.isConnected) return;
     }
     const anchor = findLeagueAnchor();
     if (anchor) {
@@ -430,7 +439,7 @@
       closePopup();
       return;
     }
-    const route = logic.routeKind(location.pathname, location.hash);
+    const route = currentRouteKind();
     if (route !== "game") {
       clearFreeRltHiding();
       removeButton("room");

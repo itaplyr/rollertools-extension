@@ -170,93 +170,218 @@
   }
 }
 
-/* Merge hover tooltip (rendered on RollerCoin pages outside #rollertools-page). */
+
+/* Merge hover tooltip (shown on RollerCoin pages, matching the reference table). */
 .rt-merge-tip {
   position: fixed;
   z-index: 2147482999;
-  max-width: min(860px, calc(100vw - 24px));
-  padding: 10px 12px;
-  border: 1px solid #514e72;
+  width: min(1040px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  border: 1px solid #1b2536;
   border-radius: 10px;
-  background: #181928;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.6);
+  background: #101825;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.68);
   color: #ffffff;
   font-family: Roboto, Arial, sans-serif;
   font-size: 11px;
-  line-height: 1.35;
+  line-height: 1.25;
   pointer-events: none;
+  overflow: hidden;
+  text-align: left;
 }
 
-.rt-merge-tip__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 12px;
-  margin-bottom: 6px;
+.rt-merge-tip * {
+  box-sizing: border-box;
 }
 
-.rt-merge-tip__head strong {
-  color: #03e1e4;
-  font-family: Montserrat, "Trebuchet MS", sans-serif;
-  font-size: 13px;
-  letter-spacing: 0.02em;
+.rt-merge-tip__banner {
+  padding: 7px 14px;
+  background: linear-gradient(180deg, #ffc61a 0%, #f0aa00 100%);
+  color: #14110a;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.rt-merge-tip__meta {
-  color: #c3b0d0;
-  font-size: 10.5px;
+.rt-merge-tip__table-wrap {
+  overflow: hidden;
 }
 
 .rt-merge-tip__table {
   width: 100%;
   border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-
-.rt-merge-tip__table th,
-.rt-merge-tip__table td {
-  padding: 3px 5px;
-  border-bottom: 1px solid #2c2c44;
-  text-align: right;
-  white-space: nowrap;
+  table-layout: auto;
 }
 
 .rt-merge-tip__table th {
-  color: #938eba;
+  padding: 9px 8px;
+  background: #121b2a;
+  color: #e9f1ff;
   font-size: 9.5px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  text-align: left;
   text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.rt-merge-tip__table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.rt-merge-tip__table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.rt-merge-tip__row--common td {
+  background: linear-gradient(180deg, #1ca600 0%, #128000 100%);
+}
+.rt-merge-tip__row--uncommon td {
+  background: linear-gradient(180deg, #21b400 0%, #148d00 100%);
+}
+.rt-merge-tip__row--rare td {
+  background: linear-gradient(180deg, #0fb7bc 0%, #078b91 100%);
+}
+.rt-merge-tip__row--epic td {
+  background: linear-gradient(180deg, #c511b0 0%, #960a86 100%);
+}
+.rt-merge-tip__row--legendary td {
+  background: linear-gradient(180deg, #b8a200 0%, #8b7a00 100%);
+}
+.rt-merge-tip__row--unreal td {
+  background: linear-gradient(180deg, #b40000 0%, #840000 100%);
+}
+
+.rt-merge-tip__row.is-current td {
+  filter: brightness(1.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.rt-merge-tip__cell-lvl {
+  width: 56px;
+}
+
+.rt-merge-tip__lvl-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 28px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+  font-family: Montserrat, "Trebuchet MS", sans-serif;
+  font-size: 12px;
+  font-weight: 800;
   letter-spacing: 0.03em;
 }
 
-.rt-merge-tip__table th:nth-child(1),
-.rt-merge-tip__table td:nth-child(1),
-.rt-merge-tip__table th:nth-child(2),
-.rt-merge-tip__table td:nth-child(2) {
-  text-align: left;
+.rt-merge-tip__row.is-best .rt-merge-tip__lvl-badge {
+  box-shadow: 0 0 0 2px #ffdc00, inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.rt-merge-tip__cell-parts {
+  min-width: 58px;
+}
+
+.rt-merge-tip__parts-stack {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.rt-merge-tip__parts-count {
+  position: absolute;
+  top: -6px;
+  left: -5px;
+  z-index: 1;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  color: #111827;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.35;
 }
 
 .rt-merge-tip__part-icon {
-  display: inline-block;
-  margin-right: 3px;
-  vertical-align: middle;
+  display: block;
+  width: 34px;
+  height: 34px;
   object-fit: contain;
 }
 
-.rt-merge-tip__table tr.is-current td {
-  background: rgba(3, 225, 228, 0.1);
+.rt-merge-tip__part-fallback {
+  padding: 2px;
   color: #ffffff;
+  font-size: 8px;
+  font-weight: 700;
+  text-align: center;
 }
 
-.rt-merge-tip__table tr.is-best td:first-child {
-  color: #2bd600;
+.rt-merge-tip__cost-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  min-width: 78px;
+  padding: 7px 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.22);
+  color: #ffffff;
+  font-size: 11px;
   font-weight: 700;
 }
 
-.rt-merge-tip__foot {
-  margin-top: 6px;
-  color: #938eba;
-  font-size: 9.5px;
-  line-height: 1.35;
+.rt-merge-tip__cost-box small {
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.22);
+  color: #f1ffe9;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.rt-merge-tip__cell-strong {
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rt-merge-tip__cell-ratio {
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: left;
+}
+
+@media (max-width: 900px) {
+  .rt-merge-tip {
+    font-size: 10px;
+  }
+  .rt-merge-tip__table th,
+  .rt-merge-tip__table td {
+    padding: 4px 5px;
+  }
+  .rt-merge-tip__cost-box {
+    min-width: 60px;
+    padding: 5px 6px;
+  }
 }

@@ -290,16 +290,16 @@
     let unit;
     if (ph >= 1000) {
       value = ph / 1000;
-      unit = "Eh/s";
+      unit = "EH/s";
     } else if (ph >= 1) {
       value = ph;
-      unit = "Ph/s";
+      unit = "PH/s";
     } else if (ph >= 0.001) {
       value = ph * 1000;
-      unit = "Th/s";
+      unit = "TH/s";
     } else {
       value = ph * 1e6;
-      unit = "Gh/s";
+      unit = "GH/s";
     }
     return `${String(Number(value.toPrecision(3)))} ${unit}`;
   }
@@ -315,6 +315,50 @@
     }
   }
 
+  const ROW_COLOR_BY_RARITY = Object.freeze({
+    Common: "common",
+    Uncommon: "uncommon",
+    Rare: "rare",
+    Epic: "epic",
+    Legendary: "legendary",
+    Unreal: "unreal",
+  });
+
+  function fmtRltCost(value) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+    const n = Number(value);
+    if (n === 0) return "0 RLT";
+    return typeof logic.formatRlt === "function" ? logic.formatRlt(n) : `${n} RLT`;
+  }
+
+  function fmtPowerRatio(value) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+    const n = Number(value);
+    let text;
+    if (n === 0) text = "0";
+    else if (Math.abs(n) >= 1) text = n.toFixed(2);
+    else text = String(Number(n.toPrecision(2)));
+    return `${text} RLT`;
+  }
+
+  function parseRltNumber(value) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+    const n = Number(value);
+    if (n === 0) return "0";
+    return String(Number(n.toPrecision(4)));
+  }
+
+  function buildCostBox(value) {
+    const box = document.createElement("span");
+    box.className = "rt-merge-tip__cost-box";
+    const amount = document.createElement("span");
+    amount.textContent = parseRltNumber(value);
+    const unit = document.createElement("small");
+    unit.textContent = "RLT";
+    box.append(amount, unit);
+    return box;
+  }
+
   function buildTooltip(item, group) {
     const ladder = logic.computeMergeLadder(group.levels, {
       recipe: mergeState.recipe,
@@ -322,40 +366,36 @@
     });
     if (!ladder || !ladder.rows || !ladder.rows.length) return null;
 
+    const rows = ladder.rows.filter((row) => !row.isBase);
+    const displayRows = rows.length ? rows : ladder.rows;
+
     const tip = document.createElement("div");
     tip.className = "rt-merge-tip";
     tip.setAttribute("role", "tooltip");
 
-    const head = document.createElement("div");
-    head.className = "rt-merge-tip__head";
-    const title = document.createElement("strong");
-    title.textContent = item.name || group.name || "Miner";
-    const metaBits = [];
-    const cells = item.width !== undefined && item.width !== null ? Number(item.width) : group.levels[0] && group.levels[0].cells;
-    if (Number.isFinite(cells) && cells > 0) metaBits.push(`${Math.trunc(cells)} cell${Math.trunc(cells) === 1 ? "" : "s"}`);
-    if (item.level !== undefined && item.level !== null) {
-      const rarity = item.rarity || logic.rarityForLevel(Number(item.level)) || "";
-      metaBits.push(`Lv ${item.level}${rarity ? ` · ${rarity}` : ""}`);
-    }
-    const meta = document.createElement("span");
-    meta.className = "rt-merge-tip__meta";
-    meta.textContent = metaBits.join(" · ");
-    head.append(title, meta);
+    const banner = document.createElement("div");
+    banner.className = "rt-merge-tip__banner";
+    banner.textContent =
+      "Recommended ratios: Power <10 per Eh and Crypto <0.45$ per Ph. Always prioritize the minimum.";
+    tip.appendChild(banner);
 
+    const wrap = document.createElement("div");
+    wrap.className = "rt-merge-tip__table-wrap";
     const table = document.createElement("table");
     table.className = "rt-merge-tip__table";
+
     const thead = document.createElement("thead");
     const headRow = document.createElement("tr");
     for (const label of [
-      "Lvl",
-      "Parts",
-      "Cost of all pieces",
-      "Merge fee",
-      "Parts + fee",
-      "Power",
-      "Bonus",
-      "Final cost",
-      "Power ratio",
+      "LVL",
+      "PARTS",
+      "COST OF ALL PIECES",
+      "MERGE FEE",
+      "PARTS + FEE",
+      "POWER",
+      "BONUS",
+      "FINAL COST",
+      "POWER RATIO",
     ]) {
       const th = document.createElement("th");
       th.textContent = label;
@@ -367,74 +407,104 @@
     const tbody = document.createElement("tbody");
     const currentLevel = item.level !== undefined && item.level !== null ? Number(item.level) : null;
     const currentId = item.itemId || null;
-    for (const row of ladder.rows) {
+
+    for (const row of displayRows) {
       const tr = document.createElement("tr");
+      const rarity = row.rarity || logic.rarityForLevel(row.level) || "Common";
+      tr.className = `rt-merge-tip__row rt-merge-tip__row--${ROW_COLOR_BY_RARITY[rarity] || "common"}`;
       if ((currentId && row.itemId === currentId) || (currentLevel !== null && row.level === currentLevel)) {
-        tr.className = "is-current";
+        tr.classList.add("is-current");
       }
       if (row.recommended) tr.classList.add("is-best");
-      const rarity = row.rarity || logic.rarityForLevel(row.level) || "";
       const roman = ROMAN_BY_RARITY[rarity] || String(row.level + 1);
-      const partsText = row.recipe ? `x${row.recipe.parts} ${row.recipe.partRarity}` : "—";
-      const powerRatio =
-        !row.isBase && row.powerPh !== null && row.powerPh > 0
-          ? formatCost(row.cumulativeCost / (row.powerPh / 1000))
-          : "—";
-      const cells = [];
 
+      // LVL
       const lvlTd = document.createElement("td");
-      lvlTd.textContent = roman;
-      lvlTd.title = rarity;
-      if (row.rarityColor) lvlTd.style.color = row.rarityColor;
-      cells.push(lvlTd);
+      lvlTd.className = "rt-merge-tip__cell-lvl";
+      const lvlBadge = document.createElement("span");
+      lvlBadge.className = "rt-merge-tip__lvl-badge";
+      lvlBadge.textContent = roman;
+      lvlBadge.title = rarity;
+      lvlTd.appendChild(lvlBadge);
 
+      // PARTS (icon + x count)
       const partsTd = document.createElement("td");
+      partsTd.className = "rt-merge-tip__cell-parts";
       if (row.recipe) {
+        const stack = document.createElement("span");
+        stack.className = "rt-merge-tip__parts-stack";
+        const count = document.createElement("span");
+        count.className = "rt-merge-tip__parts-count";
+        count.textContent = `x${row.recipe.parts}`;
+        stack.appendChild(count);
         const partIcon = partImageForRarity(row.recipe.partRarity);
         if (partIcon) {
           const img = document.createElement("img");
           img.className = "rt-merge-tip__part-icon";
           img.src = partIcon;
-          img.alt = "";
-          img.width = 18;
-          img.height = 18;
-          partsTd.appendChild(img);
+          img.alt = `${row.recipe.partRarity} part`;
+          img.width = 34;
+          img.height = 34;
+          stack.appendChild(img);
+        } else {
+          const label = document.createElement("span");
+          label.className = "rt-merge-tip__part-fallback";
+          label.textContent = row.recipe.partRarity;
+          stack.appendChild(label);
         }
-        const text = document.createElement("span");
-        text.textContent = partsText;
-        partsTd.appendChild(text);
+        partsTd.appendChild(stack);
       } else {
         partsTd.textContent = "—";
       }
-      cells.push(partsTd);
 
-      const values = [
-        row.isBase ? "—" : formatCost(row.partCost),
-        row.isBase ? "—" : formatCost(row.mergeFee),
-        row.isBase ? "—" : formatCost(row.totalCost),
-        formatPowerUnit(row.powerPh),
-        formatPercent(row.bonusPercent),
-        row.isBase ? "—" : formatCost(row.cumulativeCost),
-        powerRatio,
-      ];
-      for (const value of values) {
-        const td = document.createElement("td");
-        td.textContent = value;
-        cells.push(td);
-      }
-      for (const td of cells) tr.appendChild(td);
+      const costPiecesTd = document.createElement("td");
+      costPiecesTd.className = "rt-merge-tip__cell-box";
+      costPiecesTd.appendChild(buildCostBox(row.isBase ? 0 : row.partCost));
+
+      const feeTd = document.createElement("td");
+      feeTd.className = "rt-merge-tip__cell-strong";
+      feeTd.textContent = row.isBase ? "—" : fmtRltCost(row.mergeFee);
+
+      const partsFeeTd = document.createElement("td");
+      partsFeeTd.className = "rt-merge-tip__cell-strong";
+      partsFeeTd.textContent = row.isBase ? "—" : fmtRltCost(row.totalCost);
+
+      const powerTd = document.createElement("td");
+      powerTd.className = "rt-merge-tip__cell-strong";
+      powerTd.textContent = formatPowerUnit(row.powerPh);
+
+      const bonusTd = document.createElement("td");
+      bonusTd.className = "rt-merge-tip__cell-strong";
+      bonusTd.textContent = formatPercent(row.bonusPercent);
+
+      const finalTd = document.createElement("td");
+      finalTd.className = "rt-merge-tip__cell-strong";
+      finalTd.textContent = row.isBase ? "—" : fmtRltCost(row.cumulativeCost);
+
+      const ratioTd = document.createElement("td");
+      ratioTd.className = "rt-merge-tip__cell-ratio";
+      const ratioValue =
+        !row.isBase && row.powerPh !== null && row.powerPh > 0
+          ? row.cumulativeCost / (row.powerPh / 1000)
+          : null;
+      ratioTd.textContent = fmtPowerRatio(ratioValue);
+
+      tr.append(
+        lvlTd,
+        partsTd,
+        costPiecesTd,
+        feeTd,
+        partsFeeTd,
+        powerTd,
+        bonusTd,
+        finalTd,
+        ratioTd
+      );
       tbody.appendChild(tr);
     }
     table.appendChild(tbody);
-
-    const foot = document.createElement("div");
-    foot.className = "rt-merge-tip__foot";
-    foot.textContent =
-      `Merge costs are editable estimates (Merge tab, ${Number(mergeState.discountPercent) || 0}% fee discount)` +
-      (ladder.recommendedRarity ? ` · Best value: ${ladder.recommendedRarity}` : "") +
-      " · Power ratio = final cost per Eh/s";
-
-    tip.append(head, table, foot);
+    wrap.appendChild(table);
+    tip.appendChild(wrap);
     return tip;
   }
 
