@@ -274,6 +274,47 @@
     return `${Number(value.toFixed(4))}%`;
   }
 
+  const ROMAN_BY_RARITY = Object.freeze({
+    Common: "I",
+    Uncommon: "II",
+    Rare: "III",
+    Epic: "IV",
+    Legendary: "V",
+    Unreal: "VI",
+  });
+
+  function formatPowerUnit(powerPh) {
+    const ph = Number(powerPh);
+    if (!Number.isFinite(ph) || ph < 0) return "—";
+    let value;
+    let unit;
+    if (ph >= 1000) {
+      value = ph / 1000;
+      unit = "Eh/s";
+    } else if (ph >= 1) {
+      value = ph;
+      unit = "Ph/s";
+    } else if (ph >= 0.001) {
+      value = ph * 1000;
+      unit = "Th/s";
+    } else {
+      value = ph * 1e6;
+      unit = "Gh/s";
+    }
+    return `${String(Number(value.toPrecision(3)))} ${unit}`;
+  }
+
+  function partImageForRarity(rarity) {
+    try {
+      if (!catalog.listItems || !logic.findPartComponent) return null;
+      const parts = catalog.listItems("mutation_component");
+      const component = logic.findPartComponent(parts, rarity);
+      return component && component.imageUrl ? component.imageUrl : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
   function buildTooltip(item, group) {
     const ladder = logic.computeMergeLadder(group.levels, {
       recipe: mergeState.recipe,
@@ -305,7 +346,17 @@
     table.className = "rt-merge-tip__table";
     const thead = document.createElement("thead");
     const headRow = document.createElement("tr");
-    for (const label of ["Lvl", "Rarity", "Power", "Bonus", "Parts", "Fee", "Total", "Cum.", "RLT/PH"]) {
+    for (const label of [
+      "Lvl",
+      "Parts",
+      "Cost of all pieces",
+      "Merge fee",
+      "Parts + fee",
+      "Power",
+      "Bonus",
+      "Final cost",
+      "Power ratio",
+    ]) {
       const th = document.createElement("th");
       th.textContent = label;
       headRow.appendChild(th);
@@ -323,26 +374,55 @@
       }
       if (row.recommended) tr.classList.add("is-best");
       const rarity = row.rarity || logic.rarityForLevel(row.level) || "";
-      const parts = row.recipe ? `${row.recipe.parts}× ${row.recipe.partRarity}` : "—";
-      const cellsData = [
-        String(row.level),
-        rarity,
-        logic.formatPowerPh ? logic.formatPowerPh(row.powerPh) : core.formatPowerPh(row.powerPh),
-        formatPercent(row.bonusPercent),
-        parts,
+      const roman = ROMAN_BY_RARITY[rarity] || String(row.level + 1);
+      const partsText = row.recipe ? `x${row.recipe.parts} ${row.recipe.partRarity}` : "—";
+      const powerRatio =
+        !row.isBase && row.powerPh !== null && row.powerPh > 0
+          ? formatCost(row.cumulativeCost / (row.powerPh / 1000))
+          : "—";
+      const cells = [];
+
+      const lvlTd = document.createElement("td");
+      lvlTd.textContent = roman;
+      lvlTd.title = rarity;
+      if (row.rarityColor) lvlTd.style.color = row.rarityColor;
+      cells.push(lvlTd);
+
+      const partsTd = document.createElement("td");
+      if (row.recipe) {
+        const partIcon = partImageForRarity(row.recipe.partRarity);
+        if (partIcon) {
+          const img = document.createElement("img");
+          img.className = "rt-merge-tip__part-icon";
+          img.src = partIcon;
+          img.alt = "";
+          img.width = 18;
+          img.height = 18;
+          partsTd.appendChild(img);
+        }
+        const text = document.createElement("span");
+        text.textContent = partsText;
+        partsTd.appendChild(text);
+      } else {
+        partsTd.textContent = "—";
+      }
+      cells.push(partsTd);
+
+      const values = [
+        row.isBase ? "—" : formatCost(row.partCost),
         row.isBase ? "—" : formatCost(row.mergeFee),
         row.isBase ? "—" : formatCost(row.totalCost),
-        row.isBase ? "0" : formatCost(row.cumulativeCost),
-        formatPerPh(row.rltPerPhAtLevel),
+        formatPowerUnit(row.powerPh),
+        formatPercent(row.bonusPercent),
+        row.isBase ? "—" : formatCost(row.cumulativeCost),
+        powerRatio,
       ];
-      cellsData.forEach((text, idx) => {
+      for (const value of values) {
         const td = document.createElement("td");
-        td.textContent = text;
-        if (idx === 1 && logic.rarityColorFor ? logic.rarityColorFor(rarity) : null) {
-          td.style.color = logic.rarityColorFor(rarity);
-        }
-        tr.appendChild(td);
-      });
+        td.textContent = value;
+        cells.push(td);
+      }
+      for (const td of cells) tr.appendChild(td);
       tbody.appendChild(tr);
     }
     table.appendChild(tbody);
@@ -351,7 +431,8 @@
     foot.className = "rt-merge-tip__foot";
     foot.textContent =
       `Merge costs are editable estimates (Merge tab, ${Number(mergeState.discountPercent) || 0}% fee discount)` +
-      (ladder.recommendedRarity ? ` · Best value: ${ladder.recommendedRarity}` : "");
+      (ladder.recommendedRarity ? ` · Best value: ${ladder.recommendedRarity}` : "") +
+      " · Power ratio = final cost per Eh/s";
 
     tip.append(head, table, foot);
     return tip;

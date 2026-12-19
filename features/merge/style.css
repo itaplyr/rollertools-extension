@@ -174,7 +174,7 @@
 .rt-merge-tip {
   position: fixed;
   z-index: 2147482999;
-  max-width: min(720px, calc(100vw - 24px));
+  max-width: min(860px, calc(100vw - 24px));
   padding: 10px 12px;
   border: 1px solid #514e72;
   border-radius: 10px;
@@ -230,11 +230,18 @@
   letter-spacing: 0.03em;
 }
 
+.rt-merge-tip__table th:nth-child(1),
+.rt-merge-tip__table td:nth-child(1),
 .rt-merge-tip__table th:nth-child(2),
-.rt-merge-tip__table td:nth-child(2),
-.rt-merge-tip__table th:nth-child(5),
-.rt-merge-tip__table td:nth-child(5) {
+.rt-merge-tip__table td:nth-child(2) {
   text-align: left;
+}
+
+.rt-merge-tip__part-icon {
+  display: inline-block;
+  margin-right: 3px;
+  vertical-align: middle;
+  object-fit: contain;
 }
 
 .rt-merge-tip__table tr.is-current td {

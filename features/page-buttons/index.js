@@ -58,6 +58,8 @@
   let routeTimer = null;
   let observer = null;
   let lastHref = "";
+  let mainTimer = null;
+  let lastFallbackScan = 0;
   let popup = null;
   const cleanups = [];
 
@@ -136,7 +138,8 @@
     toolbar = createToolbar(kind);
     toolbar.appendChild(createButton(kind));
     if (anchor && anchor.parentNode) {
-      if (position === "before") anchor.parentNode.insertBefore(toolbar, anchor);
+      if (position === "prepend") anchor.insertBefore(toolbar, anchor.firstChild);
+      else if (position === "before") anchor.parentNode.insertBefore(toolbar, anchor);
       else anchor.parentNode.insertBefore(toolbar, anchor.nextSibling);
     } else {
       const target = container || contentRoot();
@@ -153,40 +156,65 @@
 
   /* --------------------------- anchor finders --------------------------- */
 
+  function elementTextForMatch(el) {
+    if (!el) return "";
+    const alt = el.tagName === "IMG" ? String(el.getAttribute("alt") || "") : "";
+    const raw = typeof el.innerText === "string" && el.innerText.trim() ? el.innerText : el.textContent || "";
+    return `${raw} ${alt}`.replace(/\s+/g, " ").trim().toUpperCase();
+  }
+
   function findFreeRltElement() {
-    const scope = contentRoot();
-    if (!scope) return null;
-    const collect = (selector) => {
-      const out = [];
-      for (const el of scope.querySelectorAll(selector)) {
-        if (el.closest("[data-rt-section-btn], .rt-section-toolbar, .rt-feature-popup-overlay")) continue;
-        if (normalizeText(el).toUpperCase() !== "FREE RLT") continue;
-        // Prefer the innermost element with this exact text.
-        let hasSameChild = false;
-        for (const child of el.children) {
-          if (normalizeText(child).toUpperCase() === "FREE RLT") {
-            hasSameChild = true;
-            break;
+    const content = contentRoot();
+    const scopes = [];
+    if (content && content !== document.body) scopes.push(content);
+    if (document.body) scopes.push(document.body);
+    for (const scope of scopes) {
+      const collect = (selector) => {
+        const out = [];
+        for (const el of scope.querySelectorAll(selector)) {
+          if (el.closest("[data-rt-section-btn], .rt-section-toolbar, .rt-feature-popup-overlay, #rollertools-page")) continue;
+          const text = elementTextForMatch(el);
+          if (!text) continue;
+          const isFreeRlt = (value) => value === "FREE RLT" || (value.includes("FREE RLT") && value.length <= 32);
+          // Match visible "FREE RLT" even if extra icon/alt text is present.
+          if (!isFreeRlt(text)) continue;
+          let hasSameChild = false;
+          for (const child of el.children) {
+            if (isFreeRlt(elementTextForMatch(child))) {
+              hasSameChild = true;
+              break;
+            }
           }
+          if (!hasSameChild) out.push(el);
         }
-        if (!hasSameChild) out.push(el);
-      }
-      return out;
-    };
-    // Prefer the actual clickable control so our button becomes its sibling
-    // rather than being nested inside another button/anchor.
-    let candidates = collect("button, a, [role='button']");
-    if (!candidates.length) candidates = collect("div, span");
-    if (!candidates.length) return null;
-    // Choose the smallest visible element (likely the actual button).
-    candidates.sort((a, b) => {
-      const ra = a.getBoundingClientRect();
-      const rb = b.getBoundingClientRect();
-      const aa = Math.max(1, ra.width) * Math.max(1, ra.height);
-      const ab = Math.max(1, rb.width) * Math.max(1, rb.height);
-      return aa - ab;
-    });
-    return candidates[0];
+        return out;
+      };
+      // Prefer the clickable control so our button is inserted as a sibling.
+      let candidates = collect("button, a, [role='button']");
+      if (!candidates.length) candidates = collect("div, span, p, img");
+      if (!candidates.length) continue;
+      candidates.sort((a, b) => {
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        const aa = Math.max(1, ra.width) * Math.max(1, ra.height);
+        const ab = Math.max(1, rb.width) * Math.max(1, rb.height);
+        return aa - ab;
+      });
+      return candidates[0];
+    }
+    return null;
+  }
+
+  function findGameFallbackAnchor() {
+    const content = contentRoot();
+    if (!content) return null;
+    const main = content.querySelector(".main-game");
+    if (main && main.parentElement) return { anchor: main, position: "before" };
+    const roomBlock = content.querySelector(".right-block.room-block");
+    if (roomBlock) return { anchor: roomBlock, position: "prepend" };
+    const inner = content.querySelector(".main-game-container");
+    if (inner) return { anchor: inner, position: "prepend" };
+    return null;
   }
 
   function minimalTextElements(scope, regexes) {
@@ -235,6 +263,13 @@
   function findStorageAnchor() {
     const scope = contentRoot();
     if (!scope) return null;
+    // Prefer RollerCoin's stable storage classes when present.
+    const tabPanel = scope.querySelector(".inventory-tab-panel");
+    if (tabPanel && tabPanel.parentElement) return { anchor: tabPanel, position: "after" };
+    const inventoryPage = scope.querySelector(".inventory-page-container");
+    if (inventoryPage) return { anchor: inventoryPage, position: "prepend" };
+    const storageContainer = scope.querySelector(".storage-container");
+    if (storageContainer) return { anchor: storageContainer, position: "prepend" };
     const regexes = [/^Parts\b/i, /^Miners\b/i, /^Racks\b/i, /^Other\b/i];
     const row = commonRowForText(scope, regexes, 2);
     if (row) return { anchor: row, position: "after" };
@@ -254,6 +289,13 @@
   function findLeagueAnchor() {
     const scope = contentRoot();
     if (!scope) return null;
+    // Prefer RollerCoin's stable league classes when present.
+    const wrapper = scope.querySelector(".leagues-wrapper");
+    if (wrapper) {
+      const carousel = wrapper.querySelector(".leagues-carousel-wrapper");
+      if (carousel && carousel.parentElement) return { anchor: carousel, position: "before" };
+      return { anchor: wrapper, position: "prepend" };
+    }
     // Prefer the league cards row: the deepest container that holds at least
     // two "Power goal" labels (one per league card).
     const goalEls = minimalTextElements(scope, [/Power goal/i]);
@@ -302,6 +344,8 @@
     if (existing && hiddenFree && hiddenFree.parentNode === existing.parentNode) return;
     if (existing && existing.closest(".rt-section-toolbar--game")) {
       // Keep fallback visible until a FREE RLT button appears (then replace).
+      if (Date.now() - lastFallbackScan < 2000) return;
+      lastFallbackScan = Date.now();
       const targetNow = findFreeRltElement();
       if (!targetNow) return;
     }
@@ -323,10 +367,14 @@
       return;
     }
 
-    // No FREE RLT element found (e.g. markup changed): use a top-right toolbar fallback.
+    // No FREE RLT element found (e.g. markup changed): place a fallback button
+    // above the game room area so the Room Calculator is always reachable.
     clearFreeRltHiding();
     if (existing && !existing.closest(".rt-section-toolbar--game")) removeButton("room");
-    placeToolbar("room", null, "before", contentRoot());
+    lastFallbackScan = Date.now();
+    const fallback = findGameFallbackAnchor();
+    if (fallback) placeToolbar("room", fallback.anchor, fallback.position);
+    else placeToolbar("room", null, "before", contentRoot());
   }
 
   function syncStorageButton(enabled) {
@@ -720,6 +768,7 @@
       }
     }
     routeTimer = setInterval(handleRouteChange, 500);
+    mainTimer = setInterval(() => scheduleSync(0), 1500);
 
     if (document.body) {
       observer = new MutationObserver(() => scheduleSync(120));

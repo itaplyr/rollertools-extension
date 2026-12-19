@@ -13,7 +13,11 @@
 }
 
 .rt-section-toolbar--league {
-  margin: 12px 0 14px;
+  margin: 8px 0 12px;
+}
+
+.rt-section-toolbar--storage {
+  margin: 8px 0 12px;
 }
 
 .rt-section-btn {
