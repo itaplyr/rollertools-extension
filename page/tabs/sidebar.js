@@ -57,6 +57,79 @@
         }
       }
 
+      function startPointerDrag(event, key, li, list) {
+        if (event.pointerType === "mouse" && event.button !== 0) return;
+        const target = event.target;
+        if (target && target.closest && target.closest("input, button, label, select, textarea, a")) return;
+        if (event.pointerType === "touch" && !(target && target.closest && target.closest(".rt-sidebar-handle"))) return;
+        event.preventDefault();
+        sidebarDragKey = key;
+        li.classList.add("is-dragging");
+        let targetLi = null;
+        let dropAfter = false;
+
+        const clearOver = () => {
+          if (!root) return;
+          for (const other of root.querySelectorAll(".rt-sidebar-item")) {
+            other.classList.remove("drag-over-top", "drag-over-bottom");
+          }
+        };
+
+        const onMove = (ev) => {
+          if (!root) return;
+          const under = document.elementFromPoint(ev.clientX, ev.clientY);
+          const over = under && under.closest ? under.closest(".rt-sidebar-item") : null;
+          if (!over || over === li || !list.contains(over)) {
+            targetLi = null;
+            clearOver();
+            return;
+          }
+          const rect = over.getBoundingClientRect();
+          dropAfter = ev.clientY > rect.top + rect.height / 2;
+          targetLi = over;
+          for (const other of list.querySelectorAll(".rt-sidebar-item")) {
+            if (other !== over) other.classList.remove("drag-over-top", "drag-over-bottom");
+          }
+          over.classList.toggle("drag-over-top", !dropAfter);
+          over.classList.toggle("drag-over-bottom", dropAfter);
+        };
+
+        const cleanup = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onCancel);
+          try {
+            li.releasePointerCapture?.(event.pointerId);
+          } catch (_error) {
+            /* ignore */
+          }
+          sidebarDragKey = null;
+          clearDragClasses();
+        };
+
+        const onUp = async (ev) => {
+          ev.preventDefault?.();
+          const dropTarget = targetLi;
+          const after = dropAfter;
+          cleanup();
+          if (!dropTarget || dropTarget === li) return;
+          const targetKey = dropTarget.getAttribute("data-key");
+          if (!targetKey || targetKey === key) return;
+          await persistSidebarOrder(key, targetKey, after);
+          setStatus($("rt-sidebar-status"), "Layout saved and applied to the RollerCoin sidebar.", "ok");
+        };
+
+        const onCancel = () => cleanup();
+        try {
+          li.setPointerCapture?.(event.pointerId);
+        } catch (_error) {
+          /* ignore */
+        }
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onCancel);
+      }
+
       function renderSidebar() {
         if (!root) return;
         const list = $("rt-sidebar-list");
@@ -79,7 +152,6 @@
         items.forEach((item, index) => {
           const li = h("li", {
             class: `rt-sidebar-item${item.hidden ? " is-hidden" : ""}${item.isRollertools ? " is-rollertools" : ""}`,
-            draggable: "true",
             "data-key": item.key,
           });
 
@@ -115,48 +187,8 @@
           down.addEventListener("click", () => moveSidebarItem(item.key, 1));
           controls.append(toggleLabel, up, down);
 
-          li.addEventListener("dragstart", (event) => {
-            sidebarDragKey = item.key;
-            li.classList.add("is-dragging");
-            try {
-              event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData("text/plain", item.key);
-            } catch (_error) {
-              /* ignore */
-            }
-          });
-          li.addEventListener("dragend", () => {
-            sidebarDragKey = null;
-            clearDragClasses();
-          });
-          li.addEventListener("dragover", (event) => {
-            if (!sidebarDragKey || sidebarDragKey === item.key) return;
-            event.preventDefault();
-            try {
-              event.dataTransfer.dropEffect = "move";
-            } catch (_error) {
-              /* ignore */
-            }
-            const rect = li.getBoundingClientRect();
-            const after = event.clientY > rect.top + rect.height / 2;
-            for (const other of list.querySelectorAll(".rt-sidebar-item")) {
-              if (other !== li) other.classList.remove("drag-over-top", "drag-over-bottom");
-            }
-            li.classList.toggle("drag-over-bottom", after);
-            li.classList.toggle("drag-over-top", !after);
-          });
-          li.addEventListener("dragleave", () => {
-            li.classList.remove("drag-over-top", "drag-over-bottom");
-          });
-          li.addEventListener("drop", (event) => {
-            event.preventDefault();
-            if (!sidebarDragKey || sidebarDragKey === item.key) return;
-            const rect = li.getBoundingClientRect();
-            const after = event.clientY > rect.top + rect.height / 2;
-            const moveKey = sidebarDragKey;
-            sidebarDragKey = null;
-            clearDragClasses();
-            persistSidebarOrder(moveKey, item.key, after);
+          li.addEventListener("pointerdown", (event) => {
+            startPointerDrag(event, item.key, li, list);
           });
 
           li.append(handle, iconWrap, label, controls);

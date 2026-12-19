@@ -599,6 +599,7 @@
   border-radius: 8px;
   background: var(--rt-panel-2);
   transition: border-color 0.1s ease, opacity 0.1s ease, background 0.1s ease;
+  user-select: none;
 }
 
 #rollertools-page .rt-sidebar-item.is-hidden {
@@ -625,6 +626,11 @@
   line-height: 1;
   cursor: grab;
   user-select: none;
+  touch-action: none;
+}
+
+#rollertools-page .rt-sidebar-item.is-dragging .rt-sidebar-handle {
+  cursor: grabbing;
 }
 
 #rollertools-page .rt-sidebar-icon {

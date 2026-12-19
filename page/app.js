@@ -25,6 +25,10 @@
   });
   const INTERFACE_SETTINGS_DEFAULTS = Object.freeze({
     rewardPowerFormatting: true,
+    roomCalculatorButton: true,
+    inventoryStatsButton: true,
+    leagueInfoButton: true,
+    mergeTooltip: true,
   });
 
   function createState() {

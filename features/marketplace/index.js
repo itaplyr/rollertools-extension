@@ -37,6 +37,10 @@
   });
   const DEFAULT_INTERFACE_SETTINGS = Object.freeze({
     rewardPowerFormatting: true,
+    roomCalculatorButton: true,
+    inventoryStatsButton: true,
+    leagueInfoButton: true,
+    mergeTooltip: true,
   });
   const RT_SORT_LABELS = Object.freeze({ ph: "Best RLT/PH", percent: "Best RLT/%" });
   const LIVE_ITEMS_BATCH_MS = 180;

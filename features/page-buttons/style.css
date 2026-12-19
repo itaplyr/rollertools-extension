@@ -1,0 +1,150 @@
+/* Injected section buttons + feature popups (host page + popup styles). */
+
+.rt-hidden-free-rlt {
+  display: none !important;
+}
+
+.rt-section-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.rt-section-toolbar--league {
+  margin: 12px 0 14px;
+}
+
+.rt-section-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 7px 16px;
+  border: 1px solid rgba(3, 225, 228, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #19f4f6 0%, #03c9cc 55%, #02aeb1 100%);
+  box-shadow: 0 3px 0 #0b6e70, 0 0 14px rgba(3, 225, 228, 0.28);
+  color: #1a2030;
+  font-family: Montserrat, Roboto, Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.rt-section-btn:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 3px 0 #0b6e70, 0 0 20px rgba(3, 225, 228, 0.45);
+}
+
+.rt-section-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #0b6e70;
+}
+
+.rt-section-btn:focus-visible {
+  outline: 2px solid #ffdc00;
+  outline-offset: 2px;
+}
+
+/* ------------------------------ Popup ---------------------------------- */
+
+.rt-feature-popup-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: rgba(12, 13, 24, 0.78);
+  backdrop-filter: blur(2px);
+}
+
+.rt-feature-popup-shell {
+  display: flex;
+  flex-direction: column;
+  width: min(1180px, 96vw);
+  max-height: 90vh;
+  border: 1px solid #514e72;
+  border-radius: 14px;
+  background: #181928;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+.rt-feature-popup-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding: 12px 16px;
+  border-bottom: 1px solid #3c3a57;
+  background: linear-gradient(180deg, #2b2c42 0%, #202133 100%);
+}
+
+.rt-feature-popup-title {
+  color: #ffffff;
+  font-family: Montserrat, "Trebuchet MS", sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.rt-feature-popup-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #514e72;
+  border-radius: 8px;
+  background: #26273c;
+  color: #c3b0d0;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rt-feature-popup-close:hover {
+  border-color: #03e1e4;
+  color: #ffffff;
+}
+
+#rollertools-page.rt-feature-popup-host {
+  width: 100%;
+  max-height: calc(90vh - 56px);
+  overflow: auto;
+  padding: 16px;
+  background: #181928;
+}
+
+#rollertools-page .rt-feature-popup-panel {
+  box-shadow: none;
+  border-width: 1px;
+}
+
+@media (max-width: 640px) {
+  .rt-feature-popup-overlay {
+    padding: 10px;
+  }
+
+  .rt-feature-popup-shell {
+    width: 100%;
+    max-height: 94vh;
+  }
+
+  #rollertools-page.rt-feature-popup-host {
+    padding: 10px;
+    max-height: calc(94vh - 52px);
+  }
+}

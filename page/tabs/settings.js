@@ -24,6 +24,10 @@
     });
     const INTERFACE_SETTINGS_DEFAULTS = Object.freeze({
       rewardPowerFormatting: true,
+      roomCalculatorButton: true,
+      inventoryStatsButton: true,
+      leagueInfoButton: true,
+      mergeTooltip: true,
     });
     let root = ctx.root;
     let unmounted = false;
@@ -251,6 +255,10 @@
 
       const INTERFACE_SETTING_INPUTS = [
         ["rt-interface-reward-power", "rewardPowerFormatting"],
+        ["rt-interface-room-button", "roomCalculatorButton"],
+        ["rt-interface-inventory-button", "inventoryStatsButton"],
+        ["rt-interface-league-button", "leagueInfoButton"],
+        ["rt-interface-merge-tooltip", "mergeTooltip"],
       ];
 
       function renderInterfaceSettings() {

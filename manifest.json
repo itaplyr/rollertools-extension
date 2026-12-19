@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Rollertools",
-  "version": "0.7.0",
-  "description": "RollerCoin sidebar layout, live market ratios, marketplace tools, calculators and Rollergods account linking.",
+  "version": "0.8.0",
+  "description": "RollerCoin sidebar layout, live market ratios, marketplace tools, calculators, page popups and Rollergods account linking.",
   "minimum_chrome_version": "121",
   "browser_specific_settings": {
     "gecko": {
@@ -78,14 +78,15 @@
         "features/marketplace/ratio.js",
         "features/merge/logic.js",
         "features/merge/index.js",
+        "features/merge/tooltip.js",
         "features/league/logic.js",
         "features/league/index.js",
-        "features/events/logic.js",
-        "features/events/index.js",
         "features/inventory/logic.js",
         "features/inventory/index.js",
         "features/room/logic.js",
         "features/room/index.js",
+        "features/page-buttons/logic.js",
+        "features/page-buttons/index.js",
         "content.js"
       ],
       "css": [
@@ -93,10 +94,10 @@
         "page/rollertools.css",
         "features/merge/style.css",
         "features/league/style.css",
-        "features/events/style.css",
         "features/inventory/style.css",
         "features/room/style.css",
-        "features/marketplace/style.css"
+        "features/marketplace/style.css",
+        "features/page-buttons/style.css"
       ],
       "run_at": "document_start"
     }
